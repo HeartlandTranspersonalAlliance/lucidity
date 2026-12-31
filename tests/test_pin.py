@@ -83,7 +83,7 @@ class PinTests(unittest.TestCase):
                 pin.update("resolve", "site", "v2.0.0")
         self.query.side_effect = [{"digest": NEW}, {"architecture": "amd64", "os": "linux"}]
         self.assertEqual(pin.update("resolve", "site", "v2.0.0"), NEW)
-        self.assertEqual(self.query.call_args.args[-1], f"ghcr.io/org/site${NEW}")
+        self.assertEqual(self.query.call_args.args[-1], f"ghcr.io/org/site@{NEW}")
 
     def test_retagged_release_and_digest_injection_do_not_write(self):
         before = [p.read_bytes() for p in self.paths]

@@ -30,6 +30,8 @@
     unitConfig.ConditionKernelCommandLine = "lucidity.duration";
     serviceConfig = {
       Type = "simple";
+      StandardOutput = "journal+console";
+      StandardError = "journal+console";
       ExecStart = "/run/current-system/sw/bin/bash ${../../scripts/qualify-vm.sh}";
     };
   };
