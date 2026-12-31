@@ -1,82 +1,85 @@
-# Lucidity operations and recovery
+# Launch and operations
 
-## Activation order
+## Qualify a release locally
 
-Both roles activate Determinate Nix, the locked system profile, Home Manager,
-and Nebula in order. The controller then starts OpenBao before its Coolify
-bootstrap; the worker starts its role-specific bootstrap after Nebula.
+Use a clean checkout of the reviewed commit on a Linux workstation with KVM, enough disk for the Nix closure and virtual disk, and network access to the public image registries. Keep production data, AWS credentials and provider accounts out of the VM. There is exactly one EC2 instance in this design. Neither qualification nor a restore drill should create another one.
 
-Persistent state includes `/var/lib/nix`, `/var/lib/nebula`, `/var/lib/docker`,
-`/var/lib/coolify`, `/data/coolify`, `/var/home/admin`, and `/var/usrlocal`.
-Both roles bind `/var/lib/coolify` onto the image-baked `/data/coolify` path so
-Coolify can manage an otherwise immutable bootc host. The controller also
-preserves `/var/lib/openbao`.
+```sh
+nix develop
+lucidity check
+lucidity infra check
+bash scripts/soak.sh smoke
+lucidity vm soak
+```
 
-Important application data is also copied to an independent restic repository.
-See the [backup and restore guide](guides/backup-and-restore.md) for supported
-S3-compatible providers, SecretSpec profiles, retention, and restore drills.
+The hermetic `lucidity vm test` boots a NixOS guest, checks private file permissions, exercises the backup contract, blocks unsafe restore destinations and checks persistence after reboot. Its external images are disabled. The networked smoke and full qualification guests pull the pinned images on separate empty test disks and exercise the deployed Nginx routing. The 90-second smoke test runs automatically on a main push.
 
-## OpenBao initialization
+The full 72-hour run uses two vCPUs and 4096 MiB. Every cycle exercises four concurrent clients against each of OpenPost readiness, Matrix versions and the static site. The guest requires healthy services, available memory above 15%, filesystem use below 80%, no kernel OOM events, daily backup and check, and verified restoration of a known file. It shuts down on success or failure. Keep `.lucidity/qualification-*/report/` with the commit, health timestamps and final pass marker. A missing marker fails the test. The VM disk is outside the shared report.
 
-1. Apply the reviewed generated infrastructure and boot the controller.
-2. Use SSM to establish a local forward to `127.0.0.1:8200`.
-3. Confirm `openbao.service` uses the dedicated KMS key and is reachable only on
-   loopback.
-4. Initialize OpenBao, place recovery material in the operator-approved offline
-   custody system, and enable a least-privilege KV policy for `secret/nebula/ca`.
-5. Supply the snapshot service token with a systemd credential. Never place a
-   token in the image, Nix store, environment file, or journal.
-6. Run `systemctl start openbao-snapshot.service`, verify a new mode-0600 atomic
-   snapshot, and exercise restoration on a disposable SSM-reachable controller.
+Review the evidence with a second operator. Rehearse representative publishing, queued media, Matrix traffic, restore and rollout failure using disposable data. Measure peak memory, response times, swap, disk headroom, backup downtime and projected storage growth. A local VM cannot reproduce T3 CPU credit depletion, EBS latency or vendor API availability. Check EC2 credit balance and actual performance before opening traffic. If headroom is inadequate, investigate and repeat locally at the proposed size before approving a resize. Change the VM profile and its checks with any host size change.
 
-OpenBao unavailability does not interrupt established Nebula connections. It
-pauses issuance and revocation changes until custody is restored.
+After acceptance, set protected GitHub **production** environment variable `LUCIDITY_QUALIFIED_REVISION` to the full Git commit ID in that report. This is an operator attestation. GitHub verifies ancestry and compares the instance type, disk sizes, workload keys and optional services before signing or applying compute or edge. An inventory change within that profile still needs smoke tests and review. Use the same value for approved local infrastructure applies. A rollback older than the attestation needs review of the earlier qualification evidence. Never use the smoke test as qualification.
 
-## Controller restore
+## Prepare production
 
-1. Reach the replacement through SSM and verify the bootc deployment digest.
-2. Restore persistent node backup data, including OpenBao Raft and Coolify state.
-3. Confirm KMS auto-unseal and `bao operator raft list-peers` before enabling the
-   Coolify bootstrap.
-4. Restore `/var/lib/nebula` or re-enroll the controller with the same overlay
-   address and groups.
-5. Validate administrator SSH, controller-to-worker root SSH, direct traffic,
-   and forced relay traffic before changing DNS or Elastic IP association.
+Follow [the foundation steps](../tofu/README.md) and [release trust setup](gitops.md). Confirm the actual regional AMI and record its firmware mode before building the first production candidate. Require independent approval and restricted main-branch access to the GitHub production environment. Check the GitHub OIDC subject, permissions and cache signatures. Keep both deployment and backup buckets private.
 
-## OpenBao snapshot restore
+Provision the empty secret containers in AWS Secrets Manager using the approved private operator process. Use JSON under `lucidity/production/`. No values belong in Git, Terraform, the Nix store, tickets, CI, bootstrap payloads or diagnostic output. Use the references and runtime wrapper specified in [AGENTS.md](../AGENTS.md). The resolver uses the instance role, a local AWS Workload Credentials Provider and `asm-exec`. Production and test references cannot cross environments.
 
-Use an SSM session with a loopback port-forward. Stop application writes, take a
-final snapshot if possible, and preserve the failed Raft directory separately.
-Restore only a snapshot whose ownership, mode, checksum, and backup lineage have
-been verified. After restore, test KV ACLs and confirm neither tokens nor CA
-material appear in `journalctl -u openbao`.
+| Secret | JSON fields | Provisioning notes |
+| --- | --- | --- |
+| `admin` | `ssh_public_key` | Authorized operator public key in OpenSSH format |
+| `nebula` | `ca`, `cert`, `key` | Public CA certificate and the host's own PEM certificate and private key |
+| `monitoring` | `ntfy_alertmanager_token` | Independent token created by `ntfy token generate` on a trusted system |
+| `restic` | `password` | High-entropy repository password escrowed independently of the host |
+| `cloudflare` | `dns_api_token` | Scoped DNS-01 credential for this zone |
+| `openpost` | `jwt_secret`, `encryption_key` | Independent, stable keys for the fresh installation |
+| `matrix` | `registration_token` | Only for temporary private registration |
+| `ooye` | `registration` | Only after Matrix and Discord enrollment |
 
-## Nebula revocation and rotation
+The resolver creates private files in `/run/lucidity/secrets`. Services receive systemd credentials or individual read-only mounts. The publisher token provisions a write-only ntfy user for `lucidity-alerts`. Use [application enrollment](applications.md) for the detailed field contracts.
 
-`lucidity mesh revoke FINGERPRINT` adds the exact 64-character Nebula
-fingerprint to the root-only blocklist and reloads the peer. Distribute the same
-generated list to every peer.
+For rotation schedule a maintenance window. Preserve a recoverable previous version, stop writers and refresh the provider cache. Rebooting after a successful backup and approved rotation refreshes the provider, runtime files, mounted credentials and services together. Check SSM access first and run all health and authentication probes afterward. For application encryption keys and the Restic password follow their native rekey procedures before changing the stored value.
 
-For CA rotation, create a new encrypted CA, deploy a bundle containing old and
-new public CA certificates, reissue every peer certificate, and verify all peers
-use the new issuer. Remove the old CA only after the overlap window and publish
-its remaining certificate fingerprints to the blocklist where required.
+## Private administration
 
-## Worker re-enrollment
+Create the Nebula CA offline. Use a private working directory outside the checkout and restrict filesystem permissions. Keep CA signing material offline and enroll each operator separately. Example addressing for a clean mesh follows.
 
-Generate the replacement key on the worker itself, export only its `.pub` file,
-sign it as `100.96.0.2` with groups `server,worker`, and install the returned
-certificate beside the existing private key. Include the controller's dedicated
-SSH public key during installation so only the worker root account accepts that
-management identity. Validate through SSM before restarting Nebula.
+```sh
+umask 077
+nebula-cert ca -name "Lucidity"
+nebula-cert sign -name lucidity -ip 100.96.0.1/16 -groups server,lighthouse,relay
+nebula-cert sign -name operator01 -ip 100.96.0.10/16 -groups admin
+```
 
-## Recovery checks
+Protect the CA key with offline storage. Install only the CA certificate and the matching host pair in the Nebula secret. Configure each client with its own keypair, the public CA certificate, lighthouse host `100.96.0.1` and a static host map from `100.96.0.1` to `mesh.heartlandta.org:4242`. Set client outbound rules for TCP 22 and 443. The server permits only the `admin` certificate group to reach these ports over Nebula. `admin` has passwordless sudo. Verify the SSH host fingerprint over SSM before first use.
 
-- SSM reaches both hosts while Nebula is stopped.
-- No security group has a TCP/22 rule.
-- `admin` is password-locked and has passwordless sudo on both hosts.
-- Administrator root SSH and worker-to-controller SSH fail.
-- Controller root SSH to `100.96.0.2` succeeds.
-- OpenBao listens only on `127.0.0.1:8200` and auto-unseals through KMS.
-- Bootc switch and rollback preserve mesh identity, administrator access,
-  OpenBao Raft, Docker state, and Coolify data.
+The compute stage has no inbound rules. Use the [SSM tunnel](../tofu/README.md#private-bootstrap-and-cutover) and loopback probes during private enrollment. The edge stage opens UDP 4242 and Cloudflare-only TCP 443. Verify `ssh admin@100.96.0.1` over the mesh after edge. Keep SSM available for recovery. Block lost device fingerprints in `revoked_certificates` and promote the change. Replace compromised SSH authorizations too. Rotate host and CA credentials before expiry.
+
+## Matrix delegation on the existing site
+
+Deploy the companion `hta-site` change separately through that site's normal review path. Keep `heartlandta.org` and the existing apex DNS record in place. The following resources must return HTTP 200 directly.
+
+| URL | JSON |
+| --- | --- |
+| `https://heartlandta.org/.well-known/matrix/client` | `{"m.homeserver":{"base_url":"https://matrix.heartlandta.org"}}` |
+| `https://heartlandta.org/.well-known/matrix/server` | `{"m.server":"matrix.heartlandta.org:443"}` |
+
+GitHub Pages does not apply `_headers`. Verify the live response with `curl -i`. If needed, add a Cloudflare response header rule scoped to these two exact apex paths for `Content-Type: application/json` and `Access-Control-Allow-Origin: *`. Avoid redirects and cached 404 responses. Check client discovery and federation with a remote homeserver before issuing real `@user:heartlandta.org` identities.
+
+## Routine checks and alerts
+
+```sh
+sudo lucidity status
+sudo lucidity apps list
+sudo /etc/lucidity/health
+sudo lucidity logs openpost
+sudo journalctl -u lucidity-gitops -u lucidity-backup --since today
+sudo systemctl list-timers 'lucidity-*'
+```
+
+Use mesh SSH port forwarding for loopback Prometheus on 9090 and Alertmanager on 9093. Journald retains up to seven days or 1 GiB and Prometheus retains up to fifteen days or 2 GB. Confirm node, HTTPS and systemd probes. Review actual memory, CPU credits, TLS expiry, backup age, failed units and deployment drift. Inspect storage use before large image or OS updates. See [generation cleanup](gitops.md) and [recovery](recovery.md).
+
+Create an ntfy reader using the interactive `ntfy user add` command with the service database as `ntfy-sh`. Grant it `ntfy access USER lucidity-alerts ro` and subscribe over HTTPS. Keep anonymous access denied. Test that an unauthenticated publish fails, a controlled firing and recovery reach the reader, and the daily heartbeat arrives. For CI, use a separate user with write-only access to `lucidity-ci`, a distinct `NTFY_CI_TOKEN` GitHub secret and a read-only subscription. An external monitor or a person must detect missed heartbeats when this host is down.
+
+`extended_monitoring` enables Grafana, Loki and Alloy. First provision stable `grafana_secret_key` and `grafana_admin_password` fields in the monitoring secret. `openbao` enables a local Unix-socket service and requires its own initialization, unsealing, access policy and recovery drill. Keep these options disabled until resource use and persistence have been qualified. AWS Secrets Manager remains the runtime source for this deployment.

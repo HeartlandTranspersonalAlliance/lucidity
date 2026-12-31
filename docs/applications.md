@@ -1,0 +1,135 @@
+# Applications and first launch
+
+Lucidity runs apps on one host. The catalog in `nix/modules/apps/workloads.nix` declares workloads. The deployment inventory selects DNS names, image digests and enrollment state. A reviewed change goes through the [signed deployment process](gitops.md). Keep the initial production rollout private until the checks below pass.
+
+## Podman and quadlet-nix
+
+The locked [quadlet-nix](https://github.com/SEIAROTg/quadlet-nix) NixOS module is imported by [the Quadlet aspect](../modules/features/quadlet.nix). The [runtime module](../nix/modules/apps/runtime.nix) translates each enabled container declaration into a typed `virtualisation.quadlet.containers` entry and a corresponding `virtualisation.quadlet.networks` entry. Each container uses its network's generated `.ref`. The module writes the Quadlet files under `/etc/containers/systemd/` and tracks changes for NixOS activation. Podman generates the systemd units at boot and on daemon reload. Containers start under `multi-user.target`. Image auto-update stays off so the signed release controls every digest.
+
+Run `nix build -L .#checks.x86_64-linux.applications` to check the NixOS service dependencies and parse the generated files with the pinned Podman generator. Inspect a running deployment with `sudo systemctl cat openpost.service` and `sudo podman network ls`. Edit the Nix catalog and inventories to change the generated units.
+
+## Edge and credentials
+
+The `compute` stage has no inbound rules. Use AWS Systems Manager for the first boot, local health checks and recovery. Only the approved `edge` stage enables the Nebula UDP endpoint and Cloudflare HTTPS ingress. Complete browser-based onboarding over Nebula after that stage, with the onboarding gates still closed to Cloudflare. See [private bootstrap and cutover](../tofu/README.md#private-bootstrap-and-cutover).
+
+Nginx terminates TLS on 443, preserves the original host, replaces forwarded addresses and supports WebSockets and streaming uploads. Only the configured Cloudflare networks can supply the client IP. Configure Cloudflare for **Full (strict)** TLS, HTTPS redirects and caching bypass on dynamic hosts. TLS uses a shared ACME certificate with DNS validation. Grant the scoped DNS token zone read and DNS edit on the target zone. The bootstrap certificate may be self-signed until validation succeeds. Check renewal with `systemctl status acme-order-renew-apps.heartlandta.org.service`.
+
+| Host | Service | Exposure |
+| --- | --- | --- |
+| apps.heartlandta.org | Nginx static content | Public |
+| openpost.heartlandta.org | OpenPost on loopback 8090 | Mesh until enrolled |
+| matrix.heartlandta.org | Continuwuity on loopback 8008 | Public federation outside bootstrap |
+| bridge.heartlandta.org | OOYE web interface on 6693 | After explicit enrollment |
+| ntfy.heartlandta.org | ntfy on loopback 2586 | Authenticated topics |
+
+Prepare these AWS Secrets Manager JSON fields under `lucidity/production/`. Follow the runtime credential policy in `AGENTS.md`. Keep values out of source, diagnostics, deployments and the Nix store. The resolver stages private files under `/run/lucidity/secrets`. Restart the resolver and affected services together when rotating a credential so file bind mounts and systemd credentials pick up the new version.
+
+| Secret | Fields | Required when |
+| --- | --- | --- |
+| `cloudflare` | `dns_api_token` | Production ACME |
+| `openpost` | `jwt_secret`, `encryption_key` | OpenPost enabled |
+| `matrix` | `registration_token` | Temporary Matrix enrollment |
+| `ooye` | `registration` | Bridge enabled |
+
+The local VM generates a disposable TLS keypair with a certificate at `/run/lucidity-tls/cert.pem`. It uses synthetic keys only. On the VM run `lucidity-app-health` to verify the TLS endpoints, service status, OpenPost database readiness and Matrix versions. For a host-side smoke check use `curl -fk --resolve test-apps.heartlandta.org:8443:127.0.0.1 https://test-apps.heartlandta.org:8443/` against the disposable VM. Production checks verify the CA chain.
+
+## OpenPost
+
+The [upstream image](https://openpo.st/docs/self-hosting/nixos) includes the scheduler, PostgreSQL 17 and local media. Its `all` command runs migrations on startup. Lucidity mounts `/srv/lucidity/openpost` at `/data`. Generate two independent, strong keys and retain both through upgrades and recovery. Lost encryption keys invalidate connected accounts.
+
+1. Leave `openpost_public` false for initial deployment. From an authorized Nebula workstation, temporarily resolve the production hostname directly to the host's mesh IP. Open the normal HTTPS origin. Cloudflare requests should receive 403 at this stage.
+2. Register the administrator, enable strong authentication and confirm that a second public registration is refused. Remove the workstation override. Set `openpost_public` true and promote. This explicitly disables registration and unlocks the public virtual host. Verify the public `/api/v1/ready` reports `ready` and database `ok`.
+3. Configure [provider applications](https://openpo.st/docs/self-hosting/integrations) for the production HTTPS origin and connect accounts. Verify callbacks and provider fetches of test media. Nginx accepts up to 100 MiB for uploads. Cloudflare and provider limits also apply.
+4. Start with an empty workspace. Leave any previous scheduler disabled to prevent duplicate publishing.
+
+Use `lucidity backup run` before image changes. The backup stops the service before copying bundled PostgreSQL. After a migration, restore the matching data snapshot, original keys and image digest together. Check a saved draft, its media and the queue before resuming delivery.
+
+## Matrix and OOYE
+
+Preserve the production server name `heartlandta.org` permanently and restore existing signing keys and database together. Verify both Matrix discovery documents on the apex site, the client versions endpoint and cross-server federation on 443. For a new server only, promote `matrix_bootstrap = true` with the private registration token in place. The Matrix host then accepts direct mesh requests only. Register the first administrator with a Matrix client supporting token registration. Immediately promote `matrix_bootstrap = false`, retire the token and verify registration is closed.
+
+The optional native OOYE service starts only after `ooye_enabled` is true. Use the pinned upstream OOYE setup to prepare a private registration. A file called `registration.yaml` is **JSON** at this revision. Store the full JSON document as a string in the `registration` field. Configure the following values.
+
+| Field | Production value |
+| --- | --- |
+| `ooye.server_name` | `heartlandta.org` |
+| `ooye.server_origin` | `http://127.0.0.1:8008` |
+| `ooye.bridge_origin` | `https://bridge.heartlandta.org` |
+| `url` | `http://10.89.2.1:6693` |
+| `socket` | `6693` as a number |
+
+Use Continuwuity's private administrator room and `!admin appservices register` to register the Matrix appservice fields with identical namespace, ID, tokens and callback URL. Omit the OOYE-specific section containing Discord credentials. Verify `!admin appservices list`. Enable the service only with the authorized Discord bot and bridge scope. Nginx blocks the Matrix appservice paths. Only the Continuwuity bridge can reach the raw port from a container. Check a message, edit, reaction and attachment in both directions. Preserve `/srv/lucidity/ooye/ooye.db`. The registration file is a link to a temporary private runtime copy.
+
+## Add an application
+
+Define an entry under `lucidity.apps`. Use a unique short lowercase name, hostname, port and slot. Review the generated Cloudflare records for enabled apps in the infrastructure plan. Static roots can be Nix packages or directories. Set `enable = false` to remove an app from the active catalog while retaining any state on disk.
+
+For a private image, add the full ID `lucidity/production/example` to `reserved_secrets` and configure `ecr_apps` in the production inventory as described in [infrastructure setup](../tofu/README.md#provision-a-future-application). Apply the reviewed change at the current infrastructure stage. Populate the secret, verify IAM access, then run the first application build without automatic dispatch. Add matching `workloads.example` entries to both inventories using the resulting `repository`, `version` (full commit SHA), `digest` and `platform` (`linux/amd64`). The local VM has no production identity, so keep private ECR apps disabled there. The following example belongs inside the catalog and uses its existing `pinned` helper.
+
+```nix
+example = {
+  enable = environment == "production";
+  kind = "container";
+  image = pinned "example";
+  slot = 3;
+  port = 8091;
+  containerPort = 8080;
+  hostname = "example.heartlandta.org";
+  healthPath = "/health";
+  statePath = "/srv/lucidity/example";
+  dataMount = "/data";
+  secretFiles.api = {
+    secretId = "lucidity/production/example";
+    key = "api_key";
+  };
+  environment.API_KEY_FILE = "/run/secrets/api";
+};
+```
+
+ECR pulls use the instance role and Amazon ECR credential helper on the host. Each container has an isolated Podman network, its own mapped user range and no Linux capabilities. The image must support an unprivileged numeric user, default UID 1000. Keep its slot stable because it determines file ownership and gateway address. State paths are backed up by default. Set a service memory limit and test capacity before adding more workloads to the 4 GiB host.
+
+Native services and scheduled jobs use an absolute `command`, private service account and systemd credentials in `$CREDENTIALS_DIRECTORY`. Optional `database = true` provisions PostgreSQL 17 with a local peer-authenticated database and `PGHOST`, `PGDATABASE`, `PGUSER`. Optional `cache = true` provides a private Redis socket at `$REDIS_SOCKET`. Neither service is needed for the default catalog.
+
+```nix
+lucidity.apps.report = {
+  kind = "timer";
+  schedule = "Mon *-*-* 06:00:00 UTC";
+  command = "${pkgs.hello}/bin/hello";
+};
+```
+
+Use `lucidity apps list` for the active catalog and `lucidity logs openpost` for recent unit logs. For scheduled job output use `journalctl -u report.service`. Verify the new app with `lucidity-app-health`, run the VM checks, then test a reboot and isolated restore before routing production traffic.
+
+## Propose an image update
+
+Run **Propose workload image** on Lucidity's `main` branch with the catalog app name and an exact release tag. The example uses the initial release and exits without changes if the pin is current.
+
+```console
+gh workflow run image-update.yml --ref main -f app=openpost -f version=v9.48.1
+```
+
+The resolver accepts only matching reviewed workload entries in both inventories. It reads public Docker Hub or GHCR manifests using Buildx and checks for Linux AMD64. An ECR update requires an immutable 40-character commit tag, the matching `ecr_apps` entry and the main-only `AWS_INFRA_PLAN_ROLE_ARN`. The workflow reads ECR metadata, checks the digest against any supplied `expected_digest` and proposes only the two inventory edits. Review the source release, tests and data compatibility before merging. Promotion still requires separate approval and a maintenance window.
+
+The proposal uses the existing `MERGE_QUEUE_TOKEN` when configured. Scope it to Lucidity contents and pull request writes so the PR triggers validation. With the default GitHub token, enable Actions PR creation in repository settings and confirm required checks run before merge.
+
+To request updates from an application repository, call the reusable workflow on pushes to its protected `main` branch. Pin the workflow to a reviewed Lucidity commit. Supply the matching infrastructure outputs as variables. Optional dispatch requires a credential restricted to Lucidity with GitHub Actions write access. This scope can dispatch other workflows too, so use manual dispatch for less-trusted source repositories. The publishing runner never receives the dispatch token.
+
+```yaml
+on:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+  id-token: write
+jobs:
+  image:
+    uses: HeartlandTranspersonalAlliance/lucidity/.github/workflows/build-app.yml@REVIEWED_COMMIT_SHA
+    with:
+      repository: ${{ vars.ECR_URL }}
+      role: ${{ vars.ECR_PUSH_ROLE_ARN }}
+      propose_update: true
+    secrets:
+      lucidity_dispatch_token: ${{ secrets.LUCIDITY_DISPATCH_TOKEN }}
+```
+
+Omit `propose_update` and the secret for a build-only run. If dispatch fails after a successful push, submit the recorded full commit SHA and digest manually to `image-update.yml`. ECR tags are immutable.

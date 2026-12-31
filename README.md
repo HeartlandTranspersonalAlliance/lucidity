@@ -1,99 +1,67 @@
 # Lucidity
 
-Lucidity deploys a secure two-node Coolify environment on AWS. A locked Nix
-flake defines the controller, worker, bootc images, OpenTofu infrastructure,
-tests, and operator commands.
+Lucidity runs Heartland Transpersonal Alliance applications on **one NixOS EC2 instance**. Git defines the host, workloads, network, routing, backups and release policy. GitHub builds candidates off-host. Production periodically pulls the latest approved release.
 
-Current version: **0.4.0**
+This is a new installation. There is no in-place upgrade from the AlmaLinux, bootc and Coolify deployment. Leave old state and infrastructure untouched. OpenPost starts empty. The existing website stays on `heartlandta.org`.
 
-## Prerequisites
+## The platform
 
-- Nix with flakes enabled
-- An x86_64 Linux host for image and VM tests
-- Docker or Podman for bootc image work
-- KVM for full local VM validation
+| Concern | Implementation |
+| --- | --- |
+| Compute | [Determinate NixOS AMI](https://github.com/DeterminateSystems/nixos-amis), x86_64, `us-east-2`, one `t3a.medium` with 2 vCPUs, 4 GiB RAM and standard CPU credits |
+| Storage | Encrypted gp3, 40 GiB root and a separate 60 GiB filesystem mounted at `/srv/lucidity` |
+| HTTP | Explicit Cloudflare hostnames, Nginx, ACME DNS-01, WebSockets and streaming uploads |
+| Applications | Podman units generated with [quadlet-nix](https://github.com/SEIAROTg/quadlet-nix), systemd services and timers, static content, optional PostgreSQL and Redis |
+| Access | Nebula lighthouse and relay, mesh SSH and Systems Manager recovery |
+| Operations | Persistent journald, Prometheus, probes, Alertmanager, authenticated ntfy, AWS Secrets Manager |
+| Recovery | NixOS generations, encrypted Restic backups to S3 and daily AWS Backup |
+| Test | A local 2-core 4 GiB NixOS VM with synthetic data and `test-` hostnames. No cloud test stack |
 
-AWS credentials are only needed for infrastructure and deployment commands.
-Use GitHub Actions OIDC in CI. Never put credentials or secret values in Nix
-files, flake arguments, or the Nix store.
+At 730 hours per month a rough starting estimate is $39 for instance time, gp3 and one public IPv4 address. Verify regional pricing before launch. Budget separately for backups, traffic, DNS, monitoring, KMS, Secrets Manager, registry, CI and cache usage. One machine means planned outages during maintenance and recovery. The on-host alerting stack also goes down with the host.
 
-## Quick start
+## Work locally
 
-```console
-git clone git@github.com:HeartlandTranspersonalAlliance/lucidity.git
-cd lucidity
-nix flake show
-nix run .#lucidity -- check
+Use x86_64 Linux with a recent Nix supporting flakes. VM tests need KVM. The real-image VM also needs outbound registry access. Enter the shell from a checkout, then run the checks you need.
+
+```sh
+nix develop
+lucidity apps list
+lucidity check
+lucidity infra check
+lucidity vm start
 ```
 
-The last command runs the authoritative `nix flake check` graph.
+`lucidity check` runs the flake checks including a hermetic VM test. `lucidity infra check` validates both generated OpenTofu roots and exercises mocked providers. `lucidity vm start` starts an interactive local guest with loopback HTTPS forwarding on port 8443. The VM auto-logs in as root and contains synthetic data. Keep it private.
 
-## Common commands
+```sh
+bash scripts/soak.sh smoke
+lucidity vm soak
+```
 
-| Goal | Command |
-|---|---|
-| Show all outputs | `nix flake show` |
-| Validate the repository | `nix run .#lucidity -- check` |
-| Build the controller image | `nix run .#lucidity -- build controller` |
-| Build the worker image | `nix run .#lucidity -- build worker` |
-| Test the private mesh | `nix run .#lucidity -- vm test mesh` |
-| Generate configuration | `nix run .#lucidity -- generate` |
-| Plan AWS infrastructure | `nix run .#lucidity -- infra plan` |
-| Back up application data | `sudo lucidity backup run` |
-| Plan remote state | `nix run .#state -- plan` |
-| Show the evaluated architecture | `nix run .#architecture` |
+The short smoke test exercises the real pinned images. A reviewed 72-hour local VM report is required for launch and capacity changes. See [qualification and operations](docs/operations.md). No command above applies infrastructure.
 
-Use `nix run .#lucidity -- --help` for the complete command interface.
+## Release path
 
-## What gets deployed
+1. Change the [app catalog](nix/modules/apps/workloads.nix) or another module. Update [test](deployments/test.json) and [production](deployments/production.json) in the same review. A reusable GitHub build workflow publishes first-party images to ECR and can request a digest update PR. Review vendor image updates the same way.
+2. GitHub checks the locked flake, runs the tests and builds the system. A successful push to main also exercises the local VM and publishes the immutable system closure to Cachix. Check the validation run and load-test evidence.
+3. An operator requests promotion with `lucidity deploy RUN_ID`. A protected GitHub environment gates release signing with AWS KMS. An S3 channel points to the signed desired state. Production checks it every five minutes, verifies the approval, substitutes signed paths, activates and probes the system. A failed trial rolls back and is quarantined.
+4. Use `sudo lucidity status` and `sudo lucidity logs openpost` on the host. Approve a prior successful validation run with `lucidity rollback RUN_ID`. Database changes require a separate data recovery decision.
 
-| Role | Default EC2 type | Private mesh address | Purpose |
-|---|---:|---:|---|
-| Controller | `t3a.small` | `100.96.0.1` | Coolify control plane, Nebula lighthouse, OpenBao |
-| Worker | `t3a.medium` | `100.96.0.2` | Application workloads |
+## First launch
 
-SSH administration uses the private Nebula mesh. The administrator logs in as
-`admin` and uses passwordless sudo. Public TCP/22 access and administrator root
-login are denied. AWS Systems Manager remains the recovery channel.
+Start with [operations and qualification](docs/operations.md). Follow the [infrastructure runbook](tofu/README.md) for state, OIDC and the foundation, then the [GitOps runbook](docs/gitops.md) for protected releases and bootstrap. Use [application enrollment](docs/applications.md) before turning on public access. Rehearse [recovery](docs/recovery.md) before accepting real user data.
 
-## Before deploying
-
-1. Read the [operations runbook](docs/operations.md).
-2. Configure the workstation public key with
-   `nix run .#lucidity -- secrets set-admin-key`.
-3. Review the generated OpenTofu plan before applying it.
-4. Run the local VM and mesh validations appropriate to the change.
-
-Infrastructure apply requires a saved plan and an explicit backend
-configuration. Changes that delete resources require a separate opt-in.
-
-## Documentation
-
-Start with the [documentation index](docs/README.md).
-
-- [Architecture and design philosophy](docs/concepts/architecture.md)
-- [Opt-in native NixOS foundation](docs/guides/native-nixos-foundation.md)
-- [Advanced customization](docs/guides/advanced-customization.md)
-- [Troubleshooting](docs/guides/troubleshooting.md)
-- [Backup and restore](docs/guides/backup-and-restore.md)
-- [Production readiness](docs/production-readiness.md)
-- [Secrets and access](docs/security/secrets-and-access.md)
-- [CI and caching](docs/reference/ci-and-caching.md)
-- [Native configuration source audit](docs/reference/generated-configuration-audit.md)
-- [Release process](docs/reference/releases.md)
-- [Changelog](CHANGELOG.md)
+The regional AMI ID is intentionally unselected until an operator runs `lucidity infra ami-discover production` with authorized AWS access and reviews the exact publisher, epoch and boot mode. The compute stage rejects an empty pin. AWS resources, GitHub protection rules, credentials, DNS, federation and provider accounts require a separate authorized launch.
 
 ## Repository map
 
-```text
-modules/       auto-discovered dendritic features and legacy bridge
-nix/den/       typed hosts, aspects, classes, and output policies
-nix/flake/     apps, checks, formatting, and project composition
-nix/infra/     Terranix-generated AWS and state configurations
-nix/pkgs/      packaged operator and CI tools
-tofu/modules/  reusable Terraform-compatible OpenTofu modules
-docs/          concepts, guides, security, operations, and references
-```
+| Path | Responsibility |
+| --- | --- |
+| [modules](modules) | Den aspects, flake exports, checks and locked inputs |
+| [nix/modules](nix/modules) | Shared NixOS configuration, EC2 and local VM differences |
+| [deployments](deployments) | Environment inventories and immutable image references |
+| [nix/infra](nix/infra) and [tofu](tofu) | Terranix entry points, provider locks and OpenTofu modules |
+| [scripts](scripts) and [tests](tests) | Operator CLI, runtime helpers, qualification and regression tests |
+| [workflows](.github/workflows) | Validation, builds, dependency proposals, infrastructure and approvals |
 
-The Nix flake is authoritative. GitHub workflows are thin adapters for events,
-permissions, short-lived credentials, and artifact transport.
+Use `nix run .#write-flake` after editing flake-file declarations, then review `flake.nix` and `flake.lock`. Run `nix fmt` before submitting. Production uses Nebula. The optional [NetBird runtime](docs/reference/netbird-runtime.md) and [dashboard package](docs/reference/netbird-dashboard.md) remain separate from both host configurations. Grafana, Loki, Alloy and OpenBao are optional and disabled by default.

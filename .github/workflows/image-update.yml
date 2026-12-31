@@ -1,0 +1,93 @@
+name: Propose workload image
+on:
+  workflow_dispatch:
+    inputs:
+      app:
+        description: Existing workload name in both deployment inventories
+        type: string
+        required: true
+      version:
+        description: Release tag or full ECR application commit SHA
+        type: string
+        required: true
+      expected_digest:
+        description: Optional digest from the application build for cross-checking
+        type: string
+        required: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: workload-pin-${{ inputs.app }}
+  cancel-in-progress: false
+
+env:
+  APP: ${{ inputs.app }}
+  VERSION: ${{ inputs.version }}
+
+jobs:
+  resolve:
+    if: github.ref == 'refs/heads/main' && github.repository == 'HeartlandTranspersonalAlliance/lucidity'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
+    outputs:
+      digest: ${{ steps.image.outputs.digest }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - id: registry
+        run: |
+          set -euo pipefail
+          registry=$(python3 -I scripts/pin.py registry -- "$APP" "$VERSION")
+          echo "name=$registry" >> "$GITHUB_OUTPUT"
+      - uses: aws-actions/configure-aws-credentials@e6de054238d6b7531b4efff3b6587d9aade6a06c
+        if: steps.registry.outputs.name != 'public'
+        with:
+          aws-region: us-east-2
+          allowed-account-ids: ${{ steps.registry.outputs.name }}
+          role-to-assume: ${{ vars.AWS_INFRA_PLAN_ROLE_ARN }}
+      - id: image
+        env:
+          EXPECTED: ${{ inputs.expected_digest }}
+        run: |
+          set -euo pipefail
+          digest=$(python3 -I scripts/pin.py resolve -- "$APP" "$VERSION" "$EXPECTED")
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+
+  propose:
+    needs: resolve
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Update only the two inventories
+        env:
+          DIGEST: ${{ needs.resolve.outputs.digest }}
+        run: python3 -I scripts/pin.py write -- "$APP" "$VERSION" "$DIGEST"
+      - name: Propose the reviewed pin
+        env:
+          GH_TOKEN: ${{ secrets.MERGE_QUEUE_TOKEN || github.token }}
+          DIGEST: ${{ needs.resolve.outputs.digest }}
+        run: |
+          set -euo pipefail
+          git add -- deployments/production.json deployments/test.json
+          git diff --cached --quiet && exit 0
+          branch="updates/images/$APP-$VERSION-${DIGEST:7:12}"
+          count=$(gh pr list --head "$branch" --base main --state open --json number --jq 'length')
+          [[ $count == 0 ]] || exit 0
+          git switch -c "$branch"
+          title="Pin $APP to $VERSION"
+          git -c user.name=github-actions -c user.email=41898282+github-actions[bot]@users.noreply.github.com commit -m "$title"
+          git -c credential.helper='!gh auth git-credential' push origin "HEAD:refs/heads/$branch"
+          gh pr create --base main --head "$branch" --title "$title" \
+            --body "Registry digest $DIGEST. Review release notes, test the VM, and plan a backup and maintenance window before promotion."

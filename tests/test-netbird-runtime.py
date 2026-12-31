@@ -275,13 +275,15 @@ class RuntimeTests(unittest.TestCase):
 
     def test_runtime_directory_must_be_private_and_not_symlink(self):
         public = self.root / "public"
-        public.mkdir(mode=0o755)
+        public.mkdir()
+        public.chmod(0o755)  # A restrictive caller umask must not make this fixture private.
         link = self.root / "runtime-link"
         link.symlink_to(public, target_is_directory=True)
         for directory in (public, link):
             with self.subTest(directory=directory), self.assertRaises(runtime.SafeError):
                 runtime.render_config(self.config, self.secret_paths, str(directory))
         self.assertEqual(list(public.iterdir()), [])
+
     @unittest.skipUnless(os.environ.get("NETBIRD_TEST_SECRETSPEC"), "Set NETBIRD_TEST_SECRETSPEC to test the real CLI")
     def test_real_secretspec_systemd_credential_end_to_end(self):
         """Run the real CLI with generated local fixtures and a non-daemon probe."""

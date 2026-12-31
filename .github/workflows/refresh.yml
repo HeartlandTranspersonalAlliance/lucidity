@@ -1,0 +1,34 @@
+name: Refresh deployment pins
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '19 8 1 * *'
+permissions:
+  id-token: write
+  contents: write
+  pull-requests: write
+jobs:
+  propose:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: aws-actions/configure-aws-credentials@e6de054238d6b7531b4efff3b6587d9aade6a06c
+        with:
+          aws-region: us-east-2
+          role-to-assume: ${{ vars.AWS_INFRA_PLAN_ROLE_ARN }}
+      - name: Open reviewed vendor AMI refresh
+        env:
+          GH_TOKEN: ${{ secrets.MERGE_QUEUE_TOKEN || github.token }}
+        run: |
+          set -euo pipefail
+          candidate=$(bash scripts/infra.sh ami-discover production | jq -ec '.[0]')
+          jq --argjson c "$candidate" '.ami.id=$c.id | .ami.efi=$c.efi' deployments/production.json > "$RUNNER_TEMP/pin"
+          mv "$RUNNER_TEMP/pin" deployments/production.json
+          git diff --quiet && exit 0
+          git switch -c "updates/ami-$GITHUB_RUN_ID"
+          git -c user.name=github-actions -c user.email=41898282+github-actions[bot]@users.noreply.github.com commit -am 'Refresh Determinate EC2 bootstrap pin'
+          git -c credential.helper='!gh auth git-credential' push -u origin HEAD
+          gh pr create --title 'Review Determinate AMI refresh' --body "Provisioning pin only. Check the vendor image, boot mode and saved plan before approval. $candidate"

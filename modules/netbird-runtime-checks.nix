@@ -6,6 +6,13 @@
 }: let
   serverModule = config.flake.nixosModules.lucidity-netbird-server;
   identityModule = config.flake.nixosModules.lucidity-netbird-local-identity;
+  hosts = config.flake.nixosConfigurations;
+  withoutNetbird = host: let
+    c = host.config;
+  in
+    !(c.lucidity ? netbird)
+    && !(c.systemd.services ? lucidity-netbird-server)
+    && !(c.networking.nftables.tables ? lucidity-netbird);
   evaluate = extra:
     (inputs.nixpkgs.lib.nixosSystem {
       system = "x86_64-linux";
@@ -56,7 +63,9 @@
   unit = enabled.systemd.services.lucidity-netbird-server;
 in {
   perSystem = {pkgs, ...}: {
-    checks.netbird-runtime-eval = assert builtins.all (c: footprint c == footprint baseline) [disabledServer disabledIdentity identityOnly];
+    checks.netbird-runtime-eval = assert builtins.all withoutNetbird [hosts.lucidity hosts.lucidity-test];
+    assert hosts.lucidity.config.services.nebula.networks.mesh.isRelay;
+    assert builtins.all (c: footprint c == footprint baseline) [disabledServer disabledIdentity identityOnly];
     assert !fails enabled;
     assert builtins.all rejectsPath ["relative" "/nix/store/fixture" "/nix/../nix/store/fixture" ../nix/runtime/netbird-runtime.py "${../nix/runtime/netbird-runtime.py}"];
     assert builtins.all fails [noFirewall emptyStun noCredentials collision badOrigin noIdentity];

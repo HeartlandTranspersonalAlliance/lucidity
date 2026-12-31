@@ -1,0 +1,78 @@
+name: Build application image
+on:
+  workflow_call:
+    inputs:
+      repository:
+        required: true
+        type: string
+        description: ECR repository URL from Lucidity infrastructure
+      role:
+        required: true
+        type: string
+        description: Scoped publishing role ARN
+      propose_update:
+        type: boolean
+        default: false
+        description: Request a reviewed image pin in Lucidity after publishing
+    secrets:
+      lucidity_dispatch_token:
+        required: false
+        description: Lucidity-only token with Actions write access for optional dispatch
+    outputs:
+      image:
+        value: ${{ jobs.publish.outputs.image }}
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    outputs:
+      image: ${{ steps.push.outputs.image }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Build on the application runner
+        run: docker build --platform linux/amd64 -t "local:$GITHUB_SHA" .
+      - uses: aws-actions/configure-aws-credentials@e6de054238d6b7531b4efff3b6587d9aade6a06c
+        with:
+          aws-region: us-east-2
+          role-to-assume: ${{ inputs.role }}
+      - id: push
+        env:
+          REPO: ${{ inputs.repository }}
+        run: |
+          set -euo pipefail
+          [[ $REPO =~ ^[0-9]{12}\.dkr\.ecr\.us-east-2\.amazonaws\.com/lucidity/apps/[a-z0-9-]+$ ]]
+          aws ecr get-login-password | docker login --username AWS --password-stdin "${REPO%%/*}"
+          trap 'docker logout "${REPO%%/*}"' EXIT
+          docker tag "local:$GITHUB_SHA" "$REPO:$GITHUB_SHA"
+          docker push "$REPO:$GITHUB_SHA"
+          digest=$(aws ecr describe-images --repository-name "${REPO#*/}" --image-ids "imageTag=$GITHUB_SHA" --query 'imageDetails[0].imageDigest' --output text)
+          [[ $digest =~ ^sha256:[a-f0-9]{64}$ ]]
+          echo "image=$REPO@$digest" >> "$GITHUB_OUTPUT"
+          echo "$REPO@$digest" >> "$GITHUB_STEP_SUMMARY"
+
+  propose:
+    needs: publish
+    if: inputs.propose_update
+    permissions: {}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Request independent verification in Lucidity
+        env:
+          GH_TOKEN: ${{ secrets.lucidity_dispatch_token }}
+          REPO: ${{ inputs.repository }}
+          IMAGE: ${{ needs.publish.outputs.image }}
+        run: |
+          set -euo pipefail
+          : "${GH_TOKEN:?Missing Lucidity dispatch credential}"
+          [[ $IMAGE == "$REPO@"* && ${IMAGE##*@} =~ ^sha256:[a-f0-9]{64}$ ]]
+          gh workflow run image-update.yml --repo HeartlandTranspersonalAlliance/lucidity --ref main \
+            -f app="${REPO##*/}" -f version="$GITHUB_SHA" -f expected_digest="${IMAGE##*@}"
