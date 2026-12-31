@@ -41,12 +41,14 @@ jobs:
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         with:
           name: vm-load
+          # The parent is hidden. Allow only the three report files, never the VM disk.
+          include-hidden-files: true
           path: |
             .lucidity/qualification-*/report/revision
             .lucidity/qualification-*/report/load.json
             .lucidity/qualification-*/report/passed
           retention-days: 30
-          if-no-files-found: warn
+          if-no-files-found: error
   required:
     if: github.event_name != 'workflow_dispatch' || !inputs.vm_load
     runs-on: ubuntu-24.04
