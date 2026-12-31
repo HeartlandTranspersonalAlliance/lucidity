@@ -10,6 +10,7 @@ lucidity check
 lucidity infra check
 bash scripts/soak.sh smoke
 lucidity vm load
+# For capacity or service changes
 lucidity vm soak
 ```
 
