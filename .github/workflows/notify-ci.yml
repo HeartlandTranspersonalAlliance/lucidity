@@ -3,16 +3,12 @@ name: Report CI failures to ntfy
 on:
   workflow_run:
     workflows:
-      - Audit disposable AMI resources
-      - Plan and apply production infrastructure
-      - Publish bootc images
-      - Release bootc appliance
-      - Update locked Nix inputs
-      - Validate AMI compatibility
-      - Validate bootc switch and rollback delivery
-      - Validate controller-worker boot connectivity
       - Validate locked flake
-      - Validate production deployment
+      - Promote Lucidity
+      - Update locked Nix inputs
+      - Production infrastructure
+      - Refresh deployment pins
+      - Propose workload image
     types: [completed]
 
 permissions:

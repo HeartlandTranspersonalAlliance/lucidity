@@ -1,0 +1,298 @@
+{
+  config,
+  lib,
+  pkgs,
+  ...
+}: let
+  cfg = config.lucidity;
+  prod = cfg.environment == "production";
+  probes = lib.filterAttrs (_: a: a.enable && a.hostname != null && !a.meshOnly && a.healthPath != null) cfg.apps;
+  loopback = "127.0.0.1";
+  rule = alert: expr: duration: summary: {
+    inherit alert expr;
+    for = duration;
+    annotations = {
+      inherit summary;
+      description = "{{ $labels.instance }} {{ $labels.job }}";
+    };
+  };
+  files = "/var/lib/lucidity-metrics";
+  extended = cfg.deployment.extended_monitoring or false;
+in {
+  lucidity.appSecrets.alertmanager-ntfy = {
+    secretId = "lucidity/${cfg.environment}/monitoring";
+    key = "ntfy_alertmanager_token";
+  };
+  services.ntfy-sh = {
+    enable = true;
+    environmentFile = "/run/lucidity/secrets/ntfy-publisher";
+    settings = {
+      base-url = "https://${cfg.deployment.dns.ntfy}";
+      listen-http = "127.0.0.1:2586";
+      auth-default-access = "deny-all";
+      enable-login = true;
+      behind-proxy = true;
+    };
+  };
+  services.prometheus = {
+    enable = true;
+    listenAddress = loopback;
+    retentionTime = "15d";
+    extraFlags = ["--storage.tsdb.retention.size=2GB"];
+    globalConfig.scrape_interval = "30s";
+    exporters.node = {
+      enable = true;
+      listenAddress = loopback;
+      enabledCollectors = ["systemd" "textfile"];
+      extraFlags = ["--collector.textfile.directory=${files}"];
+    };
+    exporters.blackbox = {
+      enable = true;
+      listenAddress = loopback;
+      configFile = pkgs.writeText "probes.yml" (builtins.toJSON {
+        modules.https = {
+          prober = "http";
+          timeout = "8s";
+          http = {
+            preferred_ip_protocol = "ip4";
+            fail_if_not_ssl = true;
+          };
+        };
+      });
+    };
+    scrapeConfigs =
+      [
+        {
+          job_name = "node";
+          static_configs = [{targets = ["127.0.0.1:9100"];}];
+        }
+      ]
+      ++ lib.optional prod {
+        job_name = "public";
+        metrics_path = "/probe";
+        params.module = ["https"];
+        static_configs = [{targets = lib.mapAttrsToList (_: a: "https://${a.hostname}${a.healthPath}") probes;}];
+        relabel_configs = [
+          {
+            source_labels = ["__address__"];
+            target_label = "__param_target";
+          }
+          {
+            source_labels = ["__param_target"];
+            target_label = "instance";
+          }
+          {
+            target_label = "__address__";
+            replacement = "127.0.0.1:9115";
+          }
+        ];
+      };
+    alertmanagers = [{static_configs = [{targets = ["127.0.0.1:9093"];}];}];
+    alertmanager = {
+      enable = true;
+      listenAddress = loopback;
+      extraFlags = ["--cluster.listen-address="];
+      configuration = {
+        route = {
+          receiver = "ntfy";
+          group_by = ["alertname" "instance"];
+          repeat_interval = "4h";
+          routes = [
+            {
+              receiver = "ntfy";
+              matchers = ["alertname=\"Heartbeat\""];
+              repeat_interval = "24h";
+            }
+          ];
+        };
+        receivers = [
+          {
+            name = "ntfy";
+            webhook_configs = [
+              {
+                url = "http://127.0.0.1:8000/hook";
+                send_resolved = true;
+              }
+            ];
+          }
+        ];
+      };
+    };
+    alertmanager-ntfy = {
+      enable = true;
+      settings.ntfy = {
+        baseurl = "http://127.0.0.1:2586";
+        notification.topic = "lucidity-alerts";
+      };
+      extraConfigFiles = ["/run/lucidity/secrets/alertmanager-ntfy"];
+    };
+    rules = [
+      (builtins.toJSON {
+        groups = [
+          {
+            name = "lucidity";
+            rules =
+              [
+                (rule "Heartbeat" "vector(1)" "1m" "Lucidity daily heartbeat")
+                (rule "TargetDown" "up == 0 or probe_success == 0" "3m" "Public endpoint or exporter unavailable")
+                (rule "UnitFailed" ''node_systemd_unit_state{state="failed"} == 1'' "2m" "Systemd unit failed")
+                (rule "LowMemory" "node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes < 0.15" "5m" "Less than 15% memory available")
+                (rule "LowDisk" ''node_filesystem_avail_bytes{mountpoint=~"/|/srv/lucidity"} / node_filesystem_size_bytes < 0.20'' "5m" "Less than 20% disk free")
+                (rule "HighCPU" ''1 - avg(rate(node_cpu_seconds_total{mode="idle"}[5m])) > 0.85'' "15m" "CPU exceeds 85%")
+                (rule "Expiry" "probe_ssl_earliest_cert_expiry - time() < 1209600" "10m" "TLS certificate expires within two weeks")
+                (rule "ApplicationUnhealthy" "lucidity_healthy == 0 or absent(lucidity_healthy)" "5m" "Local application checks failed")
+              ]
+              ++ lib.optionals prod [
+                (rule "BackupOverdue" "time() - lucidity_backup_timestamp > 108000 or absent(lucidity_backup_timestamp)" "5m" "Backup overdue")
+                (rule "DeploymentDrift" "lucidity_deployed == 0 or absent(lucidity_deployed)" "10m" "Deployment drift or quarantine")
+              ];
+          }
+        ];
+      })
+    ];
+  };
+
+  systemd.services.ntfy-sh = {
+    requires = ["lucidity-secrets.service"];
+    after = ["lucidity-secrets.service"];
+  };
+  systemd.services.alertmanager-ntfy = {
+    requires = ["lucidity-secrets.service"];
+    after = ["lucidity-secrets.service" "ntfy-sh.service"];
+  };
+  systemd.services.lucidity-collect = {
+    path = [pkgs.coreutils pkgs.jq];
+    serviceConfig = {
+      Type = "oneshot";
+      StateDirectory = "lucidity-metrics";
+    };
+    script = ''
+      health=0
+      /etc/lucidity/health && health=1
+      echo "lucidity_healthy $health" > ${files}/.next
+      stamp=$(stat -c %Y /var/lib/lucidity/last-backup 2>/dev/null || echo 0)
+      echo "lucidity_backup_timestamp $stamp" >> ${files}/.next
+      ok=0
+      if jq -e --arg active "$(readlink -f /run/current-system)" \
+        '.history[0].toplevel == $active and .quarantined == null and .pending == null' \
+        /srv/lucidity/.gitops/state.json >/dev/null 2>&1; then ok=1; fi
+      echo "lucidity_deployed $ok" >> ${files}/.next
+      mv ${files}/.next ${files}/lucidity.prom
+    '';
+  };
+  systemd.timers.lucidity-collect = {
+    wantedBy = ["timers.target"];
+    timerConfig = {
+      OnBootSec = "90s";
+      OnUnitActiveSec = "1min";
+    };
+  };
+  lucidity.appSecrets.grafana-secret = lib.mkIf extended {
+    secretId = "lucidity/${cfg.environment}/monitoring";
+    key = "grafana_secret_key";
+  };
+  lucidity.appSecrets.grafana-admin = lib.mkIf extended {
+    secretId = "lucidity/${cfg.environment}/monitoring";
+    key = "grafana_admin_password";
+  };
+  systemd.services.grafana = lib.mkIf extended {
+    requires = ["lucidity-secrets.service"];
+    after = ["lucidity-secrets.service"];
+    serviceConfig.LoadCredential = [
+      "secret:/run/lucidity/secrets/grafana-secret"
+      "admin:/run/lucidity/secrets/grafana-admin"
+    ];
+  };
+  services.grafana = lib.mkIf extended {
+    enable = true;
+    settings.server.http_addr = loopback;
+    settings.security = {
+      secret_key = "$__file{/run/credentials/grafana.service/secret}";
+      admin_password = "$__file{/run/credentials/grafana.service/admin}";
+    };
+    provision = {
+      enable = true;
+      datasources.settings.datasources = [
+        {
+          name = "Prometheus";
+          type = "prometheus";
+          url = "http://127.0.0.1:9090";
+          access = "proxy";
+        }
+        {
+          name = "Loki";
+          type = "loki";
+          url = "http://127.0.0.1:3100";
+          access = "proxy";
+        }
+      ];
+    };
+  };
+  services.loki = lib.mkIf extended {
+    enable = true;
+    configuration = {
+      auth_enabled = false;
+      server = {
+        http_listen_address = loopback;
+        grpc_listen_address = loopback;
+      };
+      common = {
+        path_prefix = "/var/lib/loki";
+        replication_factor = 1;
+        ring = {
+          instance_addr = loopback;
+          kvstore.store = "inmemory";
+        };
+        storage.filesystem = {
+          chunks_directory = "/var/lib/loki/chunks";
+          rules_directory = "/var/lib/loki/rules";
+        };
+      };
+      schema_config.configs = [
+        {
+          from = "2024-04-01";
+          store = "tsdb";
+          object_store = "filesystem";
+          schema = "v13";
+          index = {
+            prefix = "index_";
+            period = "24h";
+          };
+        }
+      ];
+      limits_config.retention_period = "168h";
+      compactor = {
+        working_directory = "/var/lib/loki/compactor";
+        retention_enabled = true;
+        delete_request_store = "filesystem";
+      };
+      analytics.reporting_enabled = false;
+    };
+  };
+  services.alloy.enable = extended;
+  environment.etc."alloy/lucidity.alloy" = lib.mkIf extended {
+    text = ''
+      loki.source.journal "host" {
+        labels = { job = "journal" }
+        forward_to = [loki.write.local.receiver]
+      }
+      loki.write "local" {
+        endpoint {
+          url = "http://127.0.0.1:3100/loki/api/v1/push"
+        }
+      }
+    '';
+  };
+  services.openbao = lib.mkIf (cfg.deployment.openbao or false) {
+    enable = true;
+    settings = {
+      listener.local = {
+        type = "unix";
+        address = "/run/openbao/openbao.sock";
+        tls_disable = true;
+      };
+      storage.file.path = "/var/lib/openbao";
+      disable_mlock = true;
+    };
+  };
+}

@@ -4,7 +4,7 @@
     inputs.flake-file.flakeModules.dendritic
     inputs.den.flakeModules.dendritic
   ];
-  flake-file.description = "Lucidity: bootc compatibility and opt-in native NixOS features";
+  flake-file.description = "Lucidity: single-host NixOS application platform";
   flake-file.formatter = pkgs: pkgs.alejandra;
   flake-file.nixConfig = {
     extra-substituters = ["https://lucidity.cachix.org"];
@@ -16,24 +16,13 @@
 
     den.url = "github:denful/den";
 
-    den-diagram.url = "github:denful/den-diagram";
-    den-diagram.inputs.nixpkgs.follows = "nixpkgs";
-
     flake-parts.url = "github:hercules-ci/flake-parts";
     flake-parts.inputs.nixpkgs-lib.follows = "nixpkgs";
-
-    home-manager.url = "https://flakehub.com/f/nix-community/home-manager/0";
-    home-manager.inputs.nixpkgs.follows = "nixpkgs";
 
     determinate.url = "https://flakehub.com/f/DeterminateSystems/determinate/3";
     determinate.inputs.nixpkgs.follows = "nixpkgs";
 
     nixpkgs.url = "https://flakehub.com/f/DeterminateSystems/nixpkgs-weekly/0";
-
-    openbao-plugins = {
-      url = "github:openbao/openbao-plugins";
-      flake = false;
-    };
 
     ooye = {
       url = "git+https://gitdab.com/cadence/out-of-your-element.git?rev=b5768697644ef64717641693e20fc730604fa7b6";

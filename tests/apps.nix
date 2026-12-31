@@ -1,0 +1,74 @@
+{
+  lib,
+  pkgs,
+  production,
+  test,
+}: let
+  inherit (production.lucidity) apps appSecrets deployment;
+  quadlets = production.virtualisation.quadlet;
+  startsAtBoot = system: name: let
+    cfg = system.virtualisation.quadlet;
+    unit = system.systemd.services.${name};
+  in
+    cfg.enable
+    && !cfg.autoUpdate.enable
+    && cfg.containers.${name}.rawConfig == null
+    && cfg.networks.${name}.rawConfig == null
+    && lib.elem "multi-user.target" unit.wantedBy
+    && unit.overrideStrategy == "asDropin"
+    && unit.unitConfig ? X-QuadletNixConfigHash;
+  openpost = quadlets.containers.openpost.containerConfig;
+  matrix = quadlets.containers.continuwuity.containerConfig;
+  nginx = production.services.nginx;
+  virtualHost = nginx.virtualHosts.${deployment.dns.openpost};
+  files = lib.filterAttrs (name: _: lib.hasPrefix "containers/systemd/" name) production.environment.etc;
+  units = pkgs.linkFarm "lucidity-quadlets" (lib.mapAttrsToList (name: f: {
+      name = builtins.baseNameOf name;
+      path = pkgs.writeText (builtins.baseNameOf name) f.text;
+    })
+    files);
+in
+  assert lib.all (system: lib.all (startsAtBoot system) ["openpost" "continuwuity"]) [production test];
+  assert openpost.publishPorts == ["127.0.0.1:8090:8080"];
+  assert matrix.publishPorts == ["127.0.0.1:8008:8008"];
+  assert openpost.networks != matrix.networks && openpost.uidMaps != matrix.uidMaps;
+  assert lib.hasInfix "@sha256:" openpost.image && lib.hasInfix "@sha256:" matrix.image;
+  assert appSecrets.openpost-jwt.owner != "root";
+  assert openpost.environments.OPENPOST_APP_URL == "https://${deployment.dns.openpost}";
+  assert apps.openpost.meshOnly == !production.lucidity.openpostPublic;
+  assert production.lucidity.openpostPublic == (openpost.environments.OPENPOST_DISABLE_REGISTRATIONS or "false" == "true");
+  assert (!apps.openpost.meshOnly || lib.hasInfix "$lucidity_admin" virtualHost.extraConfig);
+  assert matrix.environments.CONTINUWUITY_ALLOW_REGISTRATION == lib.boolToString production.lucidity.matrixBootstrap;
+  assert matrix.environments.CONTINUWUITY_SERVER_NAME == deployment.matrix.server_name;
+  assert virtualHost.forceSSL && virtualHost.useACMEHost == deployment.dns.apps;
+  assert production.security.acme.certs.${deployment.dns.apps}.dnsProvider == "cloudflare";
+  assert production.security.acme.certs.${deployment.dns.apps}.webroot == null;
+  assert production.security.acme.certs.${deployment.dns.apps}.credentialFiles.CF_DNS_API_TOKEN_FILE == "/run/lucidity/secrets/cloudflare-dns";
+  assert lib.elem "nginx.service" production.security.acme.certs.${deployment.dns.apps}.reloadServices;
+  assert lib.elem "lucidity-secrets.service" production.systemd.services."acme-order-renew-${deployment.dns.apps}".requires;
+  assert !(test.lucidity.appSecrets ? cloudflare-dns) && test.security.acme.certs == {};
+  assert test.systemd.services ? lucidity-test-tls;
+  assert !apps.ooye.enable || production.systemd.services.ooye.serviceConfig.User == "ooye";
+    pkgs.runCommand "lucidity-apps" {} ''
+      export QUADLET_UNIT_DIRS=${units}
+      ${pkgs.podman}/libexec/podman/quadlet -dryrun > generated
+      grep -Fq '127.0.0.1:8090:8080' generated
+      grep -Fq '127.0.0.1:8008:8008' generated
+      grep -Fq 'lucidity-secrets.service' generated
+      grep -Fq 'Requires=openpost-network.service' generated
+      grep -Fq 'Requires=continuwuity-network.service' generated
+      cp generated "$out"
+
+      # Check the actual Nginx parser. Use ephemeral certificates and a private
+      # pid file so the check needs neither ACME nor root privileges.
+      ${pkgs.openssl}/bin/openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 \
+        -nodes -days 1 -subj /CN=localhost -keyout key.pem -out cert.pem
+      cp cert.pem fullchain.pem
+      cp cert.pem chain.pem
+      for source in ${production.environment.etc."nginx/nginx.conf".source} ${test.environment.etc."nginx/nginx.conf".source}; do
+        sed -e "s|/run/nginx/nginx.pid|$PWD/nginx.pid|g" \
+          -e "s|/var/lib/acme/${deployment.dns.apps}/|$PWD/|g" \
+          -e "s|/run/lucidity-tls/|$PWD/|g" "$source" > nginx.conf
+        ${nginx.package}/bin/nginx -e stderr -p "$PWD" -c "$PWD/nginx.conf" -t
+      done
+    ''

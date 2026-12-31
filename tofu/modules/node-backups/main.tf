@@ -114,6 +114,7 @@ resource "aws_backup_plan" "nodes" {
 }
 
 resource "aws_backup_selection" "nodes" {
+  count        = length(var.instance_arns) == 0 ? 0 : 1
   iam_role_arn = aws_iam_role.backup.arn
   name         = "${local.resource_prefix}-nodes"
   plan_id      = aws_backup_plan.nodes.id

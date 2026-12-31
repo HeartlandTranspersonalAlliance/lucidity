@@ -1,0 +1,37 @@
+{
+  config,
+  lib,
+  pkgs,
+  ...
+}: let
+  apps = lib.filterAttrs (_: a: a.enable) config.lucidity.apps;
+  verify = lib.optionalString (config.lucidity.environment == "test") "--cacert /run/lucidity-tls/cert.pem";
+  probe = name: a:
+    ''
+      systemctl is-active --quiet ${lib.escapeShellArg a.unit} || { echo "${name} unit is not active" >&2; exit 1; }
+    ''
+    + lib.optionalString (a.healthPath != null) ''
+      curl -fsS --noproxy '*' --connect-timeout 3 --max-time 8 ${verify} \
+        --resolve '${a.hostname}:443:127.0.0.1' 'https://${a.hostname}${a.healthPath}' \
+        ${
+        if name == "openpost"
+        then "| jq -e '.status == \"ready\" and .database == \"ok\"' >/dev/null"
+        else if name == "continuwuity"
+        then "| jq -e '.versions | length > 0' >/dev/null"
+        else "> /dev/null"
+      }
+    '';
+in {
+  environment.systemPackages = [
+    (pkgs.writeShellApplication {
+      name = "lucidity-app-health";
+      runtimeInputs = [pkgs.systemd pkgs.curl pkgs.jq];
+      text = ''
+        systemctl is-active --quiet nginx.service
+        systemctl is-active --quiet alertmanager.service
+        systemctl is-active --quiet alertmanager-ntfy.service
+        ${lib.concatStringsSep "\n" (lib.mapAttrsToList probe apps)}
+      '';
+    })
+  ];
+}

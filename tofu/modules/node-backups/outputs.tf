@@ -9,7 +9,7 @@ output "vault_name" {
 }
 
 output "plan_id" {
-  description = "AWS Backup plan protecting the controller and worker."
+  description = "AWS Backup plan protecting the Lucidity host."
   value       = aws_backup_plan.nodes.id
 }
 
@@ -19,7 +19,7 @@ output "service_role_arn" {
 }
 
 output "restore_role_arn" {
-  description = "Dedicated AWS Backup restore role with PassRole restricted to the two node runtime roles."
+  description = "Dedicated AWS Backup restore role with PassRole restricted to the host runtime role."
   value       = aws_iam_role.restore.arn
 }
 

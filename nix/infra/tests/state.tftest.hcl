@@ -65,7 +65,7 @@ run "protected_remote_state_contract" {
     condition = (
       output.backend_configuration.bucket == "lucidity-production-tofu-state-123456789012-us-east-2-an" &&
       output.backend_configuration.encrypt == true &&
-      output.backend_configuration.key == "lucidity/production/terraform.tfstate" &&
+      output.backend_configuration.key == "lucidity/production/nixos.tfstate" &&
       output.backend_configuration.region == "us-east-2" &&
       output.backend_configuration.use_lockfile == true
     )

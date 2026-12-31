@@ -215,8 +215,8 @@ data "aws_iam_policy_document" "backend_access" {
       test     = "StringLike"
       variable = "s3:prefix"
       values = [
-        "${var.project_name}/${var.environment}/terraform.tfstate",
-        "${var.project_name}/${var.environment}/terraform.tfstate.tflock",
+        "${var.project_name}/${var.environment}/nixos.tfstate",
+        "${var.project_name}/${var.environment}/nixos.tfstate.tflock",
         "${var.project_name}/${var.environment}/bootstrap.tfstate",
         "${var.project_name}/${var.environment}/bootstrap.tfstate.tflock",
       ]
@@ -234,8 +234,8 @@ data "aws_iam_policy_document" "backend_access" {
       "s3:PutObjectTagging",
     ]
     resources = [
-      "${aws_s3_bucket.state.arn}/${var.project_name}/${var.environment}/terraform.tfstate",
-      "${aws_s3_bucket.state.arn}/${var.project_name}/${var.environment}/terraform.tfstate.tflock",
+      "${aws_s3_bucket.state.arn}/${var.project_name}/${var.environment}/nixos.tfstate",
+      "${aws_s3_bucket.state.arn}/${var.project_name}/${var.environment}/nixos.tfstate.tflock",
       "${aws_s3_bucket.state.arn}/${var.project_name}/${var.environment}/bootstrap.tfstate",
       "${aws_s3_bucket.state.arn}/${var.project_name}/${var.environment}/bootstrap.tfstate.tflock",
     ]

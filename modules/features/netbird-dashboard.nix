@@ -54,7 +54,7 @@ in {
       assert package.npmDeps.outputHash == package.npmDepsHash;
       assert package.npmDeps.src == package.src;
       assert package.meta.license.spdxId == "AGPL-3.0-only";
-      assert builtins.attrNames config.den.hosts.x86_64-linux == ["controller" "worker"];
+      assert builtins.attrNames config.flake.nixosConfigurations == ["lucidity" "lucidity-test"];
         pkgs.runCommand "netbird-dashboard-module-check" {} ''
           touch "$out"
         '';

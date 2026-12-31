@@ -19,7 +19,7 @@ cat > "$work_dir/event.json" <<'EOF'
 EOF
 curl() {
   if [[ " $* " == *api.github.com/* ]]; then
-    printf '%s\n' '{"jobs":[{"name":"checks","conclusion":"failure","steps":[{"name":"Build controller","conclusion":"failure"}]}]}'
+    printf '%s\n' '{"jobs":[{"name":"checks","conclusion":"failure","steps":[{"name":"Build system","conclusion":"failure"}]}]}'
     return 0
   fi
   printf '%s\n' "$@" > "$NOTIFY_ARGS"
@@ -39,7 +39,7 @@ NOTIFY_BODY="$work_dir/body" \
 grep -Fq 'https://ntfy.heartlandta.org/lucidity-ci' "$work_dir/args"
 grep -Fq 'Authorization: Bearer test-ntfy-token' "$work_dir/args"
 grep -Fq 'Workflow: Validate locked flake' "$work_dir/body"
-grep -Fq 'checks: Build controller' "$work_dir/body"
+grep -Fq 'checks: Build system' "$work_dir/body"
 grep -Fq 'Published an ntfy notification' "$work_dir/summary"
 
 rm -f "$work_dir/args" "$work_dir/body"
