@@ -12,8 +12,8 @@ case "${1:-help}" in
       test) exec nix build -L .#checks.x86_64-linux.platform-vm ;;
       start) vm=$(nix build --no-link --print-out-paths .#nixosConfigurations.lucidity-test.config.system.build.vm)
              exec "$vm/bin/run-lucidity-test-vm" ;;
-      soak) exec bash scripts/soak.sh ;;
-      *) die "vm test|start|soak" ;;
+      load|soak) exec bash scripts/soak.sh "$2" ;;
+      *) die "vm test|start|load|soak" ;;
     esac ;;
   diff)
     repo
@@ -41,6 +41,6 @@ case "${1:-help}" in
   backup) shift; exec bash @backup@ "$@" ;;
   infra) repo; shift; exec bash scripts/infra.sh "$@" ;;
   mesh) shift; exec nebula-cert "$@" ;;
-  help|--help|-h) echo "lucidity check | build | diff [OLD_SYSTEM] | vm test|start|soak | apps list | status | logs APP | deploy|rollback RUN_ID [--maintenance] | backup init|run|snapshots|check|check-full|restore | infra ... | mesh ..." ;;
+  help|--help|-h) echo "lucidity check | build | diff [OLD_SYSTEM] | vm test|start|load|soak | apps list | status | logs APP | deploy|rollback RUN_ID [--maintenance] | backup init|run|snapshots|check|check-full|restore | infra ... | mesh ..." ;;
   *) die "Unknown command. Use lucidity help" ;;
 esac

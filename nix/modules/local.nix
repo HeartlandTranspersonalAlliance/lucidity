@@ -1,6 +1,7 @@
 {
   config,
   lib,
+  pkgs,
   ...
 }: {
   assertions = [
@@ -24,6 +25,8 @@
     ];
   };
   systemd.services.lucidity-qualification = {
+    environment.VM_LOAD_PYTHON = "${pkgs.python3}/bin/python3";
+    environment.VM_LOAD_SCRIPT = "${../../scripts/vm-load.py}";
     wantedBy = ["multi-user.target"];
     after = ["network-online.target" "lucidity-secrets.service" "nginx.service"];
     wants = ["network-online.target"];

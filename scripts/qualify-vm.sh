@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
-duration=$(sed -En 's/.*lucidity.duration=(90|259200)( |$).*/\1/p' /proc/cmdline)
-[[ $duration == 90 || $duration == 259200 ]]
+duration=$(sed -En 's/.*lucidity.duration=(90|300|259200)( |$).*/\1/p' /proc/cmdline)
+[[ $duration == 90 || $duration == 300 || $duration == 259200 ]]
 export PATH=/run/current-system/sw/bin
 finish() {
   local status=$?
@@ -59,6 +59,11 @@ while ((SECONDS - start < duration)); do
     for ((i=0; i<90; i++)); do if check; then break; fi; sleep 2; done
   fi
   check
+  if [[ $duration == 300 ]]; then
+    "$VM_LOAD_PYTHON" "$VM_LOAD_SCRIPT"
+    check
+    break
+  fi
   for site in test-openpost test-matrix test-apps; do
     path=/
     case "$site" in
