@@ -39,7 +39,7 @@ jobs:
           persist-credentials: false
       - name: Build on the application runner
         run: docker build --platform linux/amd64 -t "local:$GITHUB_SHA" .
-      - uses: aws-actions/configure-aws-credentials@e6de054238d6b7531b4efff3b6587d9aade6a06c
+      - uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
         with:
           aws-region: us-east-2
           role-to-assume: ${{ inputs.role }}
