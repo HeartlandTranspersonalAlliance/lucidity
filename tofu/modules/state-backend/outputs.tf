@@ -13,7 +13,7 @@ output "backend_configuration" {
   value = {
     bucket       = aws_s3_bucket.state.bucket
     encrypt      = true
-    key          = "${var.project_name}/${var.environment}/terraform.tfstate"
+    key          = "${var.project_name}/${var.environment}/nixos.tfstate"
     region       = var.aws_region
     use_lockfile = true
   }

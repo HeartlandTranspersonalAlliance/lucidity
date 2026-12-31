@@ -7,6 +7,19 @@ and the project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+### 1.0.0
+
+- Replace the controller and worker images with one declarative NixOS host, a
+  Determinate AMI bootstrap and a synthetic local VM.
+- Add protected GitOps promotions, signed closure verification, automatic
+  rollback, reviewed application pins and off-host builds.
+- Run OpenPost, Continuwuity and optional OOYE with a managed Nginx edge.
+  Keep Matrix discovery on the existing apex site.
+- Add Nebula administration, authenticated notifications, backup and restore
+  commands, and an operator-reviewed capacity gate.
+- Retire the AlmaLinux, bootc, Coolify and two-instance deployment paths.
+  Use a new state key for this fresh launch.
+
 ## [0.4.0] - 2026-08-21
 
 ### Added
@@ -142,5 +155,6 @@ and the project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
   comparisons fail safe, and isolated lifecycle runs avoid unused cache-token
   and cleanup work.
 
-[Unreleased]: https://github.com/HeartlandTranspersonalAlliance/lucidity/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/HeartlandTranspersonalAlliance/lucidity/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/HeartlandTranspersonalAlliance/lucidity/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/HeartlandTranspersonalAlliance/lucidity/compare/v0.1.0...v0.3.0

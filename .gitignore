@@ -23,9 +23,8 @@ override.tf.json
 *_override.tf
 *_override.tf.json
 
-# Image-builder and AMI artifacts
-image-output/
-*.ami
+__pycache__/
+# Local test disks
 *.qcow2
 *.raw
 *.vmdk

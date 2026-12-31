@@ -1,0 +1,100 @@
+name: Promote Lucidity
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: Successful validate.yml push run on main
+        required: true
+        type: string
+      maintenance:
+        description: Approve boot or app migrations after testing backup and rollback compatibility
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+concurrency:
+  group: lucidity-production-promotion
+  cancel-in-progress: false
+
+jobs:
+  inspect:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      revision: ${{ steps.candidate.outputs.revision }}
+      manifest: ${{ steps.candidate.outputs.manifest }}
+    steps:
+      - name: Bind the candidate to a successful main validation
+        id: candidate
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ inputs.run_id }}
+          MAINTENANCE: ${{ inputs.maintenance }}
+        run: |
+          set -euo pipefail
+          [[ "$RUN_ID" =~ ^[0-9]+$ ]]
+          revision=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID" | jq -er --arg repo "$GITHUB_REPOSITORY" '
+            select(.path == ".github/workflows/validate.yml" and .conclusion == "success"
+              and .event == "push" and .head_branch == "main" and .head_repository.full_name == $repo)
+            | .head_sha')
+          [[ "$revision" =~ ^[a-f0-9]{40}$ ]]
+          gh run download "$RUN_ID" --repo "$GITHUB_REPOSITORY" --name lucidity-release --dir "$RUNNER_TEMP/candidate"
+          manifest=$(jq -ce --arg revision "$revision" 'select(.revision == $revision)' "$RUNNER_TEMP/candidate/release.json")
+          [[ "$manifest" != *$'\n'* ]]
+          printf 'revision=%s\nmanifest=%s\n' "$revision" "$manifest" >>"$GITHUB_OUTPUT"
+          {
+            printf 'Source run %s, maintenance %s\n\n```json\n' "$RUN_ID" "$MAINTENANCE"
+            jq . <<<"$manifest"
+            printf '```\n'
+          } >>"$GITHUB_STEP_SUMMARY"
+
+  publish:
+    needs: inspect
+    name: Sign ${{ needs.inspect.outputs.revision }} for production
+    runs-on: ubuntu-24.04
+    environment: production
+    timeout-minutes: 10
+    permissions:
+      id-token: write
+      contents: read
+    steps:
+      - name: Use the dispatched main revision for promotion tooling
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+          ref: ${{ github.sha }}
+      - name: Check candidate ancestry
+        env:
+          REVISION: ${{ needs.inspect.outputs.revision }}
+        run: git merge-base --is-ancestor "$REVISION" "$GITHUB_SHA"
+      - name: Check approved VM load test
+        env:
+          REVISION: ${{ needs.inspect.outputs.revision }}
+          LUCIDITY_QUALIFIED_REVISION: ${{ vars.LUCIDITY_QUALIFIED_REVISION }}
+        run: bash scripts/qualified.sh "$REVISION"
+      - name: Assume the signing role
+        uses: aws-actions/configure-aws-credentials@e6de054238d6b7531b4efff3b6587d9aade6a06c # v6.2.3
+        with:
+          aws-region: us-east-2
+          role-to-assume: ${{ vars.AWS_RELEASE_ROLE_ARN }}
+          role-session-name: lucidity-promote-${{ github.run_id }}
+      - name: Publish signed immutable release and advance production
+        env:
+          MANIFEST: ${{ needs.inspect.outputs.manifest }}
+          REVISION: ${{ needs.inspect.outputs.revision }}
+          MAINTENANCE: ${{ inputs.maintenance }}
+          LUCIDITY_RELEASE_BUCKET: ${{ vars.LUCIDITY_RELEASE_BUCKET }}
+          LUCIDITY_RELEASE_KEY: ${{ vars.LUCIDITY_RELEASE_KEY }}
+        run: |
+          set -euo pipefail
+          printf '%s' "$MANIFEST" >"$RUNNER_TEMP/release.json"
+          args=()
+          if [[ "$MAINTENANCE" == true ]]; then args+=(--maintenance); fi
+          python3 -I scripts/gitops.py publish "$RUNNER_TEMP/release.json" "$REVISION" "$GITHUB_RUN_ID" "${args[@]}"

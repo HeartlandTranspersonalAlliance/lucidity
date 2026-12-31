@@ -9,28 +9,28 @@ variable "environment" {
 }
 
 variable "instance_arns" {
-  description = "Exact controller and worker EC2 instance ARNs protected by the backup plan."
+  description = "Exact Lucidity host EC2 instance ARNs protected by the backup plan."
   type        = map(string)
 
   validation {
     condition = (
-      toset(keys(var.instance_arns)) == toset(["controller", "worker"]) &&
+      (length(var.instance_arns) == 0 || toset(keys(var.instance_arns)) == toset(["lucidity"])) &&
       alltrue([for arn in values(var.instance_arns) : can(regex(":ec2:[^:]+:[0-9]{12}:instance/i-[0-9a-f]+$", arn))])
     )
-    error_message = "Node backups require exactly two EC2 instance ARNs."
+    error_message = "Node backups require exactly one EC2 instance ARN."
   }
 }
 
 variable "instance_role_arns" {
-  description = "Exact controller and worker runtime role ARNs that AWS Backup may pass back to EC2 during a restore."
+  description = "Exact Lucidity host runtime role ARNs that AWS Backup may pass back to EC2 during a restore."
   type        = map(string)
 
   validation {
     condition = (
-      toset(keys(var.instance_role_arns)) == toset(["controller", "worker"]) &&
+      toset(keys(var.instance_role_arns)) == toset(["lucidity"]) &&
       alltrue([for arn in values(var.instance_role_arns) : can(regex(":iam::[0-9]{12}:role/", arn))])
     )
-    error_message = "Node restore requires exactly two IAM role ARNs."
+    error_message = "Node restore requires exactly one IAM role ARN."
   }
 }
 
@@ -58,7 +58,7 @@ variable "schedule" {
 variable "retention_days" {
   description = "Days each daily recovery point remains available."
   type        = number
-  default     = 14
+  default     = 7
 
   validation {
     condition = (

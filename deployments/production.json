@@ -1,52 +1,67 @@
 {
-  "schema_version": 1,
+  "schema_version": 2,
   "environment": "production",
   "region": "us-east-2",
-  "release": "v0.4.0",
-  "state": {"key": "lucidity/production/terraform.tfstate"},
+  "state": {
+    "key": "lucidity/production/nixos.tfstate"
+  },
+  "ami": {
+    "id": null,
+    "owner": "535002876703",
+    "architecture": "x86_64",
+    "epoch": 1
+  },
+  "instance_type": "t3a.medium",
+  "ecr_apps": {},
+  "revoked_certificates": [],
+  "root_gib": 40,
+  "data_gib": 60,
   "dns": {
-    "coolify": "coolify.heartlandta.org",
-    "apps": "apps.heartlandta.org",
-    "apps_wildcard": "*.apps.heartlandta.org",
-    "apex": "heartlandta.org",
+    "openpost": "openpost.heartlandta.org",
     "matrix": "matrix.heartlandta.org",
+    "bridge": "bridge.heartlandta.org",
     "ntfy": "ntfy.heartlandta.org",
+    "apps": "apps.heartlandta.org",
     "mesh": "mesh.heartlandta.org"
   },
   "matrix": {
-    "server_name": "heartlandta.org",
-    "service_hostname": "matrix.heartlandta.org",
-    "registration_secret_path": "secret/lucidity/production/matrix-bootstrap"
+    "server_name": "heartlandta.org"
   },
-  "runtime": {
-    "controller_secret_id": "lucidity/production/controller-runtime",
-    "openbao_kms_alias": "alias/lucidity-production-openbao-unseal",
-    "mesh_hostname": "mesh.heartlandta.org",
-    "vpc_cidr": "10.20.0.0/16",
-    "ntfy_url": "https://ntfy.heartlandta.org",
-    "ooye_secret_path": "secret/lucidity/production/worker-ooye",
-    "blackbox_targets": [
-      "https://coolify.heartlandta.org/api/health",
-      "https://matrix.heartlandta.org/_matrix/client/versions",
-      "https://ntfy.heartlandta.org"
-    ]
-  },
+  "cloudflare_ipv4": [
+    "173.245.48.0/20",
+    "103.21.244.0/22",
+    "103.22.200.0/22",
+    "103.31.4.0/22",
+    "141.101.64.0/18",
+    "108.162.192.0/18",
+    "190.93.240.0/20",
+    "188.114.96.0/20",
+    "197.234.240.0/22",
+    "198.41.128.0/17",
+    "162.158.0.0/15",
+    "104.16.0.0/13",
+    "104.24.0.0/14",
+    "172.64.0.0/13",
+    "131.0.72.0/22"
+  ],
+  "openpost_public": false,
+  "matrix_bootstrap": false,
+  "ooye_enabled": false,
+  "extended_monitoring": false,
+  "openbao": false,
   "workloads": {
     "continuwuity": {
       "repository": "docker.io/jadedblueeyes/continuwuity",
       "version": "v26.7.3",
       "platform": "linux/amd64",
       "digest": "sha256:55397612f3e78150f8bfce2413c6912b3046e05cd30c895644fd5df4eb4f96db"
+    },
+    "openpost": {
+      "repository": "ghcr.io/getopenpost/openpost",
+      "version": "v9.48.1",
+      "platform": "linux/amd64",
+      "digest": "sha256:83519a33a9ff751871d6e0ff72cfde9da98a855014c3203343b7442f09804f23"
     }
   },
-  "features": {
-    "coolify": true,
-    "continuwuity": true,
-    "ooye": true,
-    "openbao": true,
-    "observability": true,
-    "backups": true
-  },
-  "review_after": null,
   "data_policy": "production"
 }

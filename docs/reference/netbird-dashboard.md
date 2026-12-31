@@ -1,9 +1,8 @@
 # Native NetBird dashboard package
 
 This increment builds **dashboard 2.96.0** as a native Nix static export. It does
-not start a server, configure authentication, create users, open ports, change the
-bootc controller, or deploy anything. It is independent of the native headless
-server package. Existing root inputs, legacy packages and hosts remain unchanged.
+not start a server or configure authentication, AWS or DNS. NetBird remains a
+standalone optional package. Lucidity production uses Nebula.
 
 ```console
 nix build .#netbird-dashboard

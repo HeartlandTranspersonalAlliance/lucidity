@@ -1,5 +1,4 @@
 name: Validate locked flake
-
 on:
   pull_request:
   merge_group:
@@ -7,197 +6,55 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
-    inputs:
-      lifecycle_scope:
-        description: Explicit release qualification target; automatic events never run lifecycle VMs
-        required: true
-        type: choice
-        options:
-          - none
-          - controller
-          - worker
-          - both
-        default: none
-      lifecycle_cache:
-        description: Use isolated to bypass Lucidity's caches during an explicit lifecycle qualification
-        required: true
-        type: choice
-        options:
-          - warm
-          - isolated
-        default: warm
-
-concurrency:
-  group: lucidity-validate-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
 
-env:
-  NIX_CACHE_WRITE: ${{ github.event_name == 'merge_group' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main') }}
+concurrency:
+  group: validate-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  prepare:
-    name: Nix prepare
-    outputs:
-      plan: ${{ steps.workflow-plan.outputs.plan }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          persist-credentials: false
-      - name: Prepare the authoritative CI plan
-        id: workflow-plan
-        env:
-          LIFECYCLE_SCOPE: ${{ inputs.lifecycle_scope || 'none' }}
-          LIFECYCLE_CACHE: ${{ inputs.lifecycle_cache || 'warm' }}
-        run: bash scripts/ci-workflow-prepare.sh "${{ github.event_name }}"
-      - name: Install locked Nix
-        uses: DeterminateSystems/determinate-nix-action@61cbfe2efc2d4e7a8a6d56967c3c1058e846c858 # v3.21.9
-        with:
-          kvm: true
-      - name: Require the Cachix write token for trusted events
-        if: env.NIX_CACHE_WRITE == 'true'
-        env:
-          CACHIX_AUTH_TOKEN: ${{ secrets.CACHIX_AUTH_TOKEN }}
-        run: bash scripts/ci-require-env.sh CACHIX_AUTH_TOKEN
-      - name: Configure the public Lucidity Nix cache
-        uses: cachix/cachix-action@5f2d7c5294214f71b873db4b969586b980625e71
-        with:
-          name: lucidity
-          authToken: ${{ env.NIX_CACHE_WRITE == 'true' && secrets.CACHIX_AUTH_TOKEN || '' }}
-          skipPush: ${{ env.NIX_CACHE_WRITE != 'true' }}
-          pushFilter: lucidity-(controller|worker)-bootc-context
-      - name: Smoke-test the named devenv shell without provider access
-        timeout-minutes: 30
-        run: |
-          env -u SECRETSPEC_SECRETS nix develop --impure .#devenv \
-            --extra-substituters https://devenv.cachix.org \
-            --extra-trusted-public-keys 'devenv.cachix.org-1:w1cLUi8dv3hnoSPGAuibQv+f9TZLr6cv/Hm9XgU50cw=' \
-            --command secretspec --version
-      - name: Evaluate and build the authoritative hermetic check graph
-        run: nix run .#ci-hermetic-check
-
-  lifecycle-controller:
-    needs: prepare
-    if: fromJSON(needs.prepare.outputs.plan).targets.controller.run
-    runs-on: ubuntu-24.04
-    timeout-minutes: 150
-    permissions:
-      contents: read
-      packages: write
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          persist-credentials: false
-      - name: Install locked Nix
-        uses: DeterminateSystems/determinate-nix-action@61cbfe2efc2d4e7a8a6d56967c3c1058e846c858 # v3.21.9
-        with:
-          kvm: true
-      - name: Require the Cachix write token for trusted events
-        if: env.NIX_CACHE_WRITE == 'true' && fromJSON(needs.prepare.outputs.plan).cache_mode != 'isolated'
-        env:
-          CACHIX_AUTH_TOKEN: ${{ secrets.CACHIX_AUTH_TOKEN }}
-        run: bash scripts/ci-require-env.sh CACHIX_AUTH_TOKEN
-      - name: Configure the public Lucidity Nix cache
-        if: fromJSON(needs.prepare.outputs.plan).cache_mode != 'isolated'
-        uses: cachix/cachix-action@5f2d7c5294214f71b873db4b969586b980625e71
-        with:
-          name: lucidity
-          authToken: ${{ env.NIX_CACHE_WRITE == 'true' && secrets.CACHIX_AUTH_TOKEN || '' }}
-          skipPush: ${{ env.NIX_CACHE_WRITE != 'true' }}
-          pushFilter: lucidity-(controller|worker)-bootc-context
-      - name: Restore the role-scoped OCI cache
-        if: fromJSON(needs.prepare.outputs.plan).cache_mode != 'isolated'
-        env:
-          GHCR_CACHE_WRITE: true
-          GITHUB_TOKEN: ${{ github.token }}
-        run: nix run .#ci -- cache configure controller
-      - name: Run the flake-owned bootc switch and rollback lifecycle
-        if: fromJSON(needs.prepare.outputs.plan).cache_mode != 'isolated'
-        env:
-          CONTAINER_ENGINE: docker
-          LUCIDITY_FULL_GUEST_TEST: "1"
-          LUCIDITY_VM_CONNECTIVITY_ONLY: "1"
-        run: nix run .#test-controller
-      - name: Run the isolated-cache bootc switch and rollback lifecycle
-        if: fromJSON(needs.prepare.outputs.plan).cache_mode == 'isolated'
-        env:
-          CONTAINER_ENGINE: docker
-          LUCIDITY_FULL_GUEST_TEST: "1"
-          LUCIDITY_VM_CONNECTIVITY_ONLY: "1"
-        run: nix --option extra-substituters "" run .#test-controller
-      - name: Remove OCI cache credentials
-        if: always() && fromJSON(needs.prepare.outputs.plan).cache_mode != 'isolated'
-        run: nix run .#ci -- cache cleanup
-
-  lifecycle-worker:
-    needs: prepare
-    if: fromJSON(needs.prepare.outputs.plan).targets.worker.run
-    runs-on: ubuntu-24.04
-    timeout-minutes: 150
-    permissions:
-      contents: read
-      packages: write
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          persist-credentials: false
-      - name: Install locked Nix
-        uses: DeterminateSystems/determinate-nix-action@61cbfe2efc2d4e7a8a6d56967c3c1058e846c858 # v3.21.9
-        with:
-          kvm: true
-      - name: Require the Cachix write token for trusted events
-        if: env.NIX_CACHE_WRITE == 'true' && fromJSON(needs.prepare.outputs.plan).cache_mode != 'isolated'
-        env:
-          CACHIX_AUTH_TOKEN: ${{ secrets.CACHIX_AUTH_TOKEN }}
-        run: bash scripts/ci-require-env.sh CACHIX_AUTH_TOKEN
-      - name: Configure the public Lucidity Nix cache
-        if: fromJSON(needs.prepare.outputs.plan).cache_mode != 'isolated'
-        uses: cachix/cachix-action@5f2d7c5294214f71b873db4b969586b980625e71
-        with:
-          name: lucidity
-          authToken: ${{ env.NIX_CACHE_WRITE == 'true' && secrets.CACHIX_AUTH_TOKEN || '' }}
-          skipPush: ${{ env.NIX_CACHE_WRITE != 'true' }}
-          pushFilter: lucidity-(controller|worker)-bootc-context
-      - name: Restore the role-scoped OCI cache
-        if: fromJSON(needs.prepare.outputs.plan).cache_mode != 'isolated'
-        env:
-          GHCR_CACHE_WRITE: true
-          GITHUB_TOKEN: ${{ github.token }}
-        run: nix run .#ci -- cache configure worker
-      - name: Run the flake-owned bootc switch and rollback lifecycle
-        if: fromJSON(needs.prepare.outputs.plan).cache_mode != 'isolated'
-        env:
-          CONTAINER_ENGINE: docker
-          LUCIDITY_FULL_GUEST_TEST: "1"
-        run: nix run .#test-worker
-      - name: Run the isolated-cache bootc switch and rollback lifecycle
-        if: fromJSON(needs.prepare.outputs.plan).cache_mode == 'isolated'
-        env:
-          CONTAINER_ENGINE: docker
-          LUCIDITY_FULL_GUEST_TEST: "1"
-        run: nix --option extra-substituters "" run .#test-worker
-      - name: Remove OCI cache credentials
-        if: always() && fromJSON(needs.prepare.outputs.plan).cache_mode != 'isolated'
-        run: nix run .#ci -- cache cleanup
-
   required:
-    name: required
-    if: always()
-    needs: [prepare, lifecycle-controller, lifecycle-worker]
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 120
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - name: Enforce the authoritative CI plan
+      - uses: DeterminateSystems/determinate-nix-action@61cbfe2efc2d4e7a8a6d56967c3c1058e846c858
+        with:
+          kvm: true
+      - uses: cachix/cachix-action@5f2d7c5294214f71b873db4b969586b980625e71
+        with:
+          name: lucidity
+          skipPush: true
+      - run: nix flake check -L --no-write-lock-file
+      - run: nix run .#lucidity -- infra check
+      - name: Exercise real Podman workloads in a local QEMU guest
+        if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+        run: bash scripts/soak.sh smoke
+      - name: Build exact production closure
+        run: |
+          set -euo pipefail
+          system=$(nix build -L --no-link --print-out-paths .#nixosConfigurations.lucidity.config.system.build.toplevel)
+          jq -n --arg revision "$GITHUB_SHA" --arg toplevel "$system" \
+            --slurpfile images "$system/etc/lucidity/images.json" \
+            '{revision:$revision,toplevel:$toplevel,images:$images[0]}' >"$RUNNER_TEMP/release.json"
+      - name: Cache trusted production closure
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         env:
-          WORKFLOW_PLAN: ${{ needs.prepare.outputs.plan }}
-          PREPARE_RESULT: ${{ needs.prepare.result }}
-          CONTROLLER_RESULT: ${{ needs.lifecycle-controller.result }}
-          WORKER_RESULT: ${{ needs.lifecycle-worker.result }}
-        run: bash scripts/ci-workflow-gate.sh
+          CACHIX_AUTH_TOKEN: ${{ secrets.CACHIX_AUTH_TOKEN }}
+        run: |
+          : "${CACHIX_AUTH_TOKEN:?missing cache write credential}"
+          system=$(jq -er .toplevel "$RUNNER_TEMP/release.json")
+          cachix push lucidity "$system"
+          nix store verify --store https://lucidity.cachix.org --no-contents --sigs-needed 1 \
+            --option trusted-public-keys 'lucidity.cachix.org-1:EiVuaCjci+zOjSGxHE3nOXVNPVCfXfwfCFzba1vnirA=' "$system"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        with:
+          name: lucidity-release
+          path: ${{ runner.temp }}/release.json
+          if-no-files-found: error
+          retention-days: 90

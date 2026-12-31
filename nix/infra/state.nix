@@ -1,4 +1,4 @@
-{stateRoot, ...}: let
+{...}: let
   tf = expression: "\${${expression}}";
   resources = [
     "aws_s3_bucket.state"
@@ -59,7 +59,7 @@ in {
     '';
   };
   module.bootstrap = {
-    source = "${stateRoot}";
+    source = "./modules/state-backend";
     aws_region = tf "var.aws_region";
     project_name = tf "var.project_name";
     environment = tf "var.environment";

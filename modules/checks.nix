@@ -44,8 +44,7 @@
     && map toString a.environment.systemPackages == map toString b.environment.systemPackages;
 in {
   perSystem = {pkgs, ...}: {
-    checks.nixos-foundation = assert builtins.attrNames config.den.hosts.x86_64-linux == ["controller" "worker"];
-    assert sameFootprint baseline disabled;
+    checks.nixos-foundation = assert sameFootprint baseline disabled;
     assert sameFootprint baseline dormant;
     assert !disabled.lucidity.foundation.enable;
     assert !disabled.lucidity.tools.enable;
