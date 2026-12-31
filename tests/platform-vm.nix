@@ -20,7 +20,7 @@ pkgs.testers.runNixOSTest {
     };
   };
   testScript = ''
-    host.start()
+    host.start(allow_reboot=True)
     host.wait_for_unit("multi-user.target")
     host.wait_for_unit("nginx.service")
     host.wait_for_unit("prometheus.service")
@@ -35,8 +35,11 @@ pkgs.testers.runNixOSTest {
     host.succeed("test -f /var/lib/lucidity-restore/drill/srv/lucidity/.backup-stage/images.json")
     host.fail("lucidity backup restore latest /srv/lucidity")
     host.fail("lucidity backup restore latest /var/lib/lucidity-restore/drill")
+    boot_id = host.succeed("cat /proc/sys/kernel/random/boot_id")
     host.reboot()
     host.wait_until_succeeds("/etc/lucidity/health")
+    assert host.succeed("cat /proc/sys/kernel/random/boot_id") != boot_id
+    host.succeed("test -f /var/lib/lucidity-restore/drill/srv/lucidity/.backup-stage/images.json")
     host.succeed("lucidity backup check")
   '';
 }
