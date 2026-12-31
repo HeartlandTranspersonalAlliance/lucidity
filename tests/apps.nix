@@ -30,6 +30,11 @@
 in
   assert lib.all (system: lib.all (startsAtBoot system) ["openpost" "continuwuity"]) [production test];
   assert openpost.publishPorts == ["127.0.0.1:8090:8080"];
+  assert lib.all (system: let
+    probe = system.virtualisation.quadlet.containers.openpost.containerConfig;
+  in
+    probe.healthOnFailure == "kill" && lib.hasInfix "http://127.0.0.1:8080/api/v1/health" probe.healthCmd)
+  [production test];
   assert matrix.publishPorts == ["127.0.0.1:8008:8008"];
   assert openpost.networks != matrix.networks && openpost.uidMaps != matrix.uidMaps;
   assert lib.hasInfix "@sha256:" openpost.image && lib.hasInfix "@sha256:" matrix.image;
@@ -53,6 +58,7 @@ in
       export QUADLET_UNIT_DIRS=${units}
       ${pkgs.podman}/libexec/podman/quadlet -dryrun > generated
       grep -Fq '127.0.0.1:8090:8080' generated
+      grep -Fq 'http://127.0.0.1:8080/api/v1/health' generated
       grep -Fq '127.0.0.1:8008:8008' generated
       grep -Fq 'lucidity-secrets.service' generated
       grep -Fq 'Requires=openpost-network.service' generated

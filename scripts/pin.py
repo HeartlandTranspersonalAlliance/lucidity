@@ -69,7 +69,7 @@ def resolve(pin, version, registry):
             if pin["digest"] == matches[0]:
                 digest = matches[0]
         else:
-            image = query(*inspect, "{{json .Image}}", f"{repo}${digest}")
+            image = query(*inspect, "{{json .Image}}", f"{repo}@{digest}")
             require(image["os"] == "linux" and image["architecture"] == "amd64", "Wrong image platform")
     require(DIGEST.fullmatch(digest), "Invalid image digest")
     return digest

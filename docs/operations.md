@@ -12,7 +12,7 @@ bash scripts/soak.sh smoke
 lucidity vm soak
 ```
 
-The hermetic `lucidity vm test` boots a NixOS guest, checks private file permissions, exercises the backup contract, blocks unsafe restore destinations and checks persistence after reboot. Its external images are disabled. The networked smoke and full qualification guests pull the pinned images on separate empty test disks and exercise the deployed Nginx routing. The 90-second smoke test runs automatically on a main push.
+The hermetic `lucidity vm test` boots a NixOS guest, checks private file permissions, exercises the backup contract, blocks unsafe restore destinations and checks persistence after reboot. Its external images are disabled. The networked smoke and full qualification guests pull the pinned images on separate empty test disks and exercise the deployed Nginx routing. The 90-second smoke test runs on pull requests, in the merge queue and on main. Guest readiness failures and recent container diagnostics appear in the validation log.
 
 The full 72-hour run uses two vCPUs and 4096 MiB. Every cycle exercises four concurrent clients against each of OpenPost readiness, Matrix versions and the static site. The guest requires healthy services, available memory above 15%, filesystem use below 80%, no kernel OOM events, daily backup and check, and verified restoration of a known file. It shuts down on success or failure. Keep `.lucidity/qualification-*/report/` with the commit, health timestamps and final pass marker. A missing marker fails the test. The VM disk is outside the shared report.
 

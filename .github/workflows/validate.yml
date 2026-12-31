@@ -32,7 +32,6 @@ jobs:
       - run: nix flake check -L --no-write-lock-file
       - run: nix run .#lucidity -- infra check
       - name: Exercise real Podman workloads in a local QEMU guest
-        if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
         run: bash scripts/soak.sh smoke
       - name: Build exact production closure
         run: |

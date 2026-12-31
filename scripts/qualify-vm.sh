@@ -2,16 +2,51 @@
 set -euo pipefail
 duration=$(sed -En 's/.*lucidity.duration=(90|259200)( |$).*/\1/p' /proc/cmdline)
 [[ $duration == 90 || $duration == 259200 ]]
-trap 'sync; systemctl --no-block poweroff' EXIT
 export PATH=/run/current-system/sw/bin
+finish() {
+  local status=$?
+  set +e
+  if ((status != 0)); then
+    echo "VM qualification failed after ${SECONDS}s (exit $status)" >&2
+    systemctl --no-pager --failed
+    systemctl show -p Id -p ActiveState -p SubState -p Result -p NRestarts \
+      openpost.service continuwuity.service nginx.service ntfy-sh.service prometheus.service
+    # Restrict diagnostics to the disposable VM. Never dump app environments,
+    # generated credentials or the contents of application state directories.
+    for unit in openpost continuwuity; do
+      journalctl -b --no-pager -u "$unit.service" -n 25 -o short-monotonic \
+        | sed -E 's/\?[^ ]+/?[redacted]/g; s/[[:alnum:]_-]{32,}/[redacted]/g'
+    done
+    df -P / /srv/lucidity
+  fi
+  sync
+  systemctl --no-block poweroff
+  exit "$status"
+}
+trap finish EXIT
 check() {
   /etc/lucidity/health
 }
-for ((attempt=0; attempt<120; attempt++)); do
-  if check; then break; fi
+# Allow a full Quadlet start (900s) plus time for the first HTTP probes.
+deadline=$((SECONDS + 960))
+until check 2>/run/lucidity-readiness.log; do
+  if ((SECONDS >= deadline)); then
+    cat /run/lucidity-readiness.log >&2
+    exit 1
+  fi
+  if ((SECONDS % 60 < 5)); then
+    cat /run/lucidity-readiness.log >&2
+    systemctl show -p Id -p ActiveState -p SubState -p NRestarts openpost.service continuwuity.service
+    for unit in openpost continuwuity; do
+      if (( $(systemctl show --value -p NRestarts "$unit.service") >= 10 )); then
+        echo "$unit repeatedly restarted before becoming ready" >&2
+        exit 1
+      fi
+    done
+  fi
   sleep 5
 done
-check
+echo "Workloads ready after ${SECONDS}s"
 lucidity backup init
 echo synthetic > /srv/lucidity/openpost/restore-probe
 start=$SECONDS

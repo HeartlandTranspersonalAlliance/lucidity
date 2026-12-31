@@ -126,6 +126,13 @@ in {
               ++ lib.mapAttrsToList (key: _: "/run/lucidity/secrets/${name}-${key}:/run/secrets/${key}:ro") a.secretFiles;
           }
           // lib.optionalAttrs (name == "openpost") {
+            # Podman cannot rely on Docker HEALTHCHECK metadata when pulling
+            # an OCI manifest. Define the probe alongside its failure action.
+            healthCmd = "wget -q -O /dev/null http://127.0.0.1:${toString a.containerPort}/api/v1/health";
+            healthInterval = "30s";
+            healthStartPeriod = "120s";
+            healthTimeout = "3s";
+            healthRetries = 3;
             healthOnFailure = "kill";
           };
       })
