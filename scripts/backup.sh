@@ -3,6 +3,10 @@ set -Eeuo pipefail
 umask 077
 die() { echo "backup: $*" >&2; exit 1; }
 [[ $EUID == 0 ]] || die "run as root"
+# systemd runs the backup and qualification services without a login home.
+# Keep the Restic cache private and outside the backed-up application data.
+export XDG_CACHE_HOME=/var/cache/lucidity
+install -d -m 0700 "$XDG_CACHE_HOME"
 contract=/etc/lucidity/backup.json
 export RESTIC_PASSWORD_FILE=/run/lucidity/secrets/restic
 [[ -s $RESTIC_PASSWORD_FILE ]] || die "missing recovery credential"
