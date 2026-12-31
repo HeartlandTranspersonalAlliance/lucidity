@@ -35,10 +35,12 @@ lucidity vm start
 
 ```sh
 bash scripts/soak.sh smoke
+lucidity vm load
+lucidity matrix check
 lucidity vm soak
 ```
 
-The short smoke test exercises the real pinned images. A reviewed 72-hour local VM report is required for launch and capacity changes. See [qualification and operations](docs/operations.md). No command above applies infrastructure.
+The smoke test exercises the real pinned images. The five-minute load test is advisory for the initial `t3a.medium` deployment. A change to capacity or the workload set requires a reviewed 72-hour VM report. The [Matrix check](docs/guides/matrix-discovery.md) verifies both public discovery responses and the apex site. See [qualification and operations](docs/operations.md). No command above applies infrastructure.
 
 ## Release path
 

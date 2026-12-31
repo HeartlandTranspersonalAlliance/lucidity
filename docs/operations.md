@@ -9,16 +9,27 @@ nix develop
 lucidity check
 lucidity infra check
 bash scripts/soak.sh smoke
+lucidity vm load
 lucidity vm soak
 ```
 
 The hermetic `lucidity vm test` boots a NixOS guest, checks private file permissions, exercises the backup contract, blocks unsafe restore destinations and checks persistence after reboot. Its external images are disabled. The networked smoke and full qualification guests pull the pinned images on separate empty test disks and exercise the deployed Nginx routing. The 90-second smoke test runs on pull requests, in the merge queue and on main. Guest readiness failures and recent container diagnostics appear in the validation log.
 
+### Advisory launch test
+
+Run `lucidity vm load` on a KVM host. Alternatively, run the same local QEMU guest on a GitHub runner with `gh workflow run validate.yml --ref main -f vm_load=true`. The manual run has its own concurrency group, no production environment, read-only repository access and no release publication. The required checks on pushes, pull requests and merge groups stay in place. The load run cannot be promoted.
+
+After the initial backup and restart, the guest sends simultaneous HTTPS requests to each of three loopback routes with the guest CA and the real test hostnames. It runs 100 seconds each at 1, 4 and 8 clients **per site** with at most one burst per second. It checks each response body, records errors, successful-request p50/p95/p99 end-to-end latencies including TLS, available memory, swap and disk use in `report/load.json`, checks for OOM events and verifies the restore. Inspect the `vm-load` artifact or the local report. A partial report without `passed` indicates an incomplete or unsuccessful run. The synthetic disk is 16 GiB. These read-only probes do not predict media processing or federation throughput.
+
+The initial two-workload profile can launch with `LUCIDITY_QUALIFIED_REVISION` unset. It uses a single `t3a.medium`, 40 GiB root and 60 GiB data disks, OpenPost and Continuwuity, with OOYE, extended monitoring and OpenBao disabled. Production signing and infrastructure apply still require independent approval. The 90-second smoke test remains required. A five-minute run or a smoke pass never creates a 72-hour attestation.
+
+### Qualifying changes in capacity or services
+
 The full 72-hour run uses two vCPUs and 4096 MiB. Every cycle exercises four concurrent clients against each of OpenPost readiness, Matrix versions and the static site. The guest requires healthy services, available memory above 15%, filesystem use below 80%, no kernel OOM events, daily backup and check, and verified restoration of a known file. It shuts down on success or failure. Keep `.lucidity/qualification-*/report/` with the commit, health timestamps and final pass marker. A missing marker fails the test. The VM disk is outside the shared report.
 
 Review the evidence with a second operator. Rehearse representative publishing, queued media, Matrix traffic, restore and rollout failure using disposable data. Measure peak memory, response times, swap, disk headroom, backup downtime and projected storage growth. A local VM cannot reproduce T3 CPU credit depletion, EBS latency or vendor API availability. Check EC2 credit balance and actual performance before opening traffic. If headroom is inadequate, investigate and repeat locally at the proposed size before approving a resize. Change the VM profile and its checks with any host size change.
 
-After acceptance, set protected GitHub **production** environment variable `LUCIDITY_QUALIFIED_REVISION` to the full Git commit ID in that report. This is an operator attestation. GitHub verifies ancestry and compares the instance type, disk sizes, workload keys and optional services before signing or applying compute or edge. An inventory change within that profile still needs smoke tests and review. Use the same value for approved local infrastructure applies. A rollback older than the attestation needs review of the earlier qualification evidence. Never use the smoke test as qualification.
+For changes to this profile, run `lucidity vm soak`. After acceptance, set protected GitHub **production** environment variable `LUCIDITY_QUALIFIED_REVISION` to the full Git commit ID in that report. This is an operator attestation. GitHub verifies ancestry and compares the instance type, disk sizes, workload keys and optional services before signing or applying compute or edge. An inventory change within that profile still needs smoke tests and review. Use the same value for approved local infrastructure applies. A rollback older than the attestation needs review of the earlier qualification evidence. Never use the smoke test as qualification.
 
 ## Prepare production
 
@@ -58,14 +69,14 @@ The compute stage has no inbound rules. Use the [SSM tunnel](../tofu/README.md#p
 
 ## Matrix delegation on the existing site
 
-Deploy the companion `hta-site` change separately through that site's normal review path. Keep `heartlandta.org` and the existing apex DNS record in place. The following resources must return HTTP 200 directly.
+The `hta-site` repository publishes these files on GitHub Pages. The existing site stays at `heartlandta.org`. The following resources must return HTTP 200 directly.
 
 | URL | JSON |
 | --- | --- |
 | `https://heartlandta.org/.well-known/matrix/client` | `{"m.homeserver":{"base_url":"https://matrix.heartlandta.org"}}` |
 | `https://heartlandta.org/.well-known/matrix/server` | `{"m.server":"matrix.heartlandta.org:443"}` |
 
-GitHub Pages does not apply `_headers`. Verify the live response with `curl -i`. If needed, add a Cloudflare response header rule scoped to these two exact apex paths for `Content-Type: application/json` and `Access-Control-Allow-Origin: *`. Avoid redirects and cached 404 responses. Check client discovery and federation with a remote homeserver before issuing real `@user:heartlandta.org` identities.
+Use `lucidity matrix check` and the [Cloudflare procedure](guides/matrix-discovery.md) to check JSON headers, CORS and rollback. A DNS-only apex bypasses Cloudflare rules. GitHub Pages ignores `_headers`. Check client discovery and federation with a remote homeserver before issuing real `@user:heartlandta.org` identities.
 
 ## Routine checks and alerts
 

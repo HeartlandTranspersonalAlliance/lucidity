@@ -1,0 +1,15 @@
+{
+  "ref": "lucidity_matrix_discovery_json",
+  "description": "Serve Heartland Matrix discovery documents as JSON",
+  "enabled": true,
+  "expression": "(http.host eq \"heartlandta.org\" and http.request.uri.path in {\"/.well-known/matrix/client\" \"/.well-known/matrix/server\"} and http.request.method in {\"GET\" \"HEAD\"} and http.response.code eq 200)",
+  "action": "rewrite",
+  "action_parameters": {
+    "headers": {
+      "content-type": {
+        "operation": "set",
+        "value": "application/json"
+      }
+    }
+  }
+}

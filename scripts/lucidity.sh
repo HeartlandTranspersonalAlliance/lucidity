@@ -40,7 +40,12 @@ case "${1:-help}" in
     exec gh workflow run promote.yml --ref main -f "run_id=$2" -f "maintenance=$maintenance" ;;
   backup) shift; exec bash @backup@ "$@" ;;
   infra) repo; shift; exec bash scripts/infra.sh "$@" ;;
+  matrix)
+    [[ ${2:-} == check ]] || die "matrix check [--baseline]"
+    repo
+    shift 2
+    exec python3 -I scripts/verify_matrix_discovery.py "$@" ;;
   mesh) shift; exec nebula-cert "$@" ;;
-  help|--help|-h) echo "lucidity check | build | diff [OLD_SYSTEM] | vm test|start|load|soak | apps list | status | logs APP | deploy|rollback RUN_ID [--maintenance] | backup init|run|snapshots|check|check-full|restore | infra ... | mesh ..." ;;
+  help|--help|-h) echo "lucidity check | build | diff [OLD_SYSTEM] | vm test|start|load|soak | apps list | status | logs APP | deploy|rollback RUN_ID [--maintenance] | backup init|run|snapshots|check|check-full|restore | infra ... | matrix check [--baseline] | mesh ..." ;;
   *) die "Unknown command. Use lucidity help" ;;
 esac
