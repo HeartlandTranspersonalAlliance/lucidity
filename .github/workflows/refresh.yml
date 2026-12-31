@@ -15,6 +15,14 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
+      - name: Check the planning role is configured
+        env:
+          PLAN_ROLE: ${{ vars.AWS_INFRA_PLAN_ROLE_ARN }}
+        run: |
+          if [[ -z $PLAN_ROLE ]]; then
+            echo "::error::Set the repository variable AWS_INFRA_PLAN_ROLE_ARN from the reviewed foundation output before AMI discovery. See tofu/README.md."
+            exit 1
+          fi
       - uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
         with:
           aws-region: us-east-2

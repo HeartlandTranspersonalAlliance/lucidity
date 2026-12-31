@@ -82,8 +82,9 @@ if [[ $action == check ]]; then
 fi
 
 if [[ $stage != foundation && $action != output ]]; then
-    jq -e '.ami.id | type == "string" and test("^ami-[0-9a-f]{17}$")' "$contract" >/dev/null ||
-        fail "review ami-discover production and commit a specific regional AMI before compute"
+    jq -e '(.ami.id | type == "string" and test("^ami-[0-9a-f]{17}$"))
+        and (.ami.efi | type == "boolean")' "$contract" >/dev/null ||
+        fail "review ami-discover production and commit a regional AMI and its boot mode before compute"
 fi
 : "${AWS_STATE_BUCKET_NAME:?set AWS_STATE_BUCKET_NAME}"
 [[ $AWS_STATE_BUCKET_NAME =~ ^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$ ]] || fail "invalid state bucket"
