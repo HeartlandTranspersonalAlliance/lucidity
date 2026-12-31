@@ -59,14 +59,16 @@ in
       grep -Fq 'Requires=continuwuity-network.service' generated
       cp generated "$out"
 
-      # Check the actual Nginx parser. Use ephemeral certificates and a private
-      # pid file so the check needs neither ACME nor root privileges.
+      # nginx -t binds its listeners. Use unprivileged ports only in the
+      # sandbox copy. The VM exercises the original HTTPS listener on 443.
       ${pkgs.openssl}/bin/openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 \
         -nodes -days 1 -subj /CN=localhost -keyout key.pem -out cert.pem
       cp cert.pem fullchain.pem
       cp cert.pem chain.pem
       for source in ${production.environment.etc."nginx/nginx.conf".source} ${test.environment.etc."nginx/nginx.conf".source}; do
-        sed -e "s|/run/nginx/nginx.pid|$PWD/nginx.pid|g" \
+        sed -e '/^[[:space:]]*listen[[:space:]]/s/:443\>/:8443/' \
+          -e '/^[[:space:]]*listen[[:space:]]/s/:80\>/:8080/' \
+          -e "s|/run/nginx/nginx.pid|$PWD/nginx.pid|g" \
           -e "s|/var/lib/acme/${deployment.dns.apps}/|$PWD/|g" \
           -e "s|/run/lucidity-tls/|$PWD/|g" "$source" > nginx.conf
         ${nginx.package}/bin/nginx -e stderr -p "$PWD" -c "$PWD/nginx.conf" -t
