@@ -192,13 +192,40 @@ in {
         }
         // lib.optionalAttrs a.cache {REDIS_SOCKET = "/run/redis-${name}/redis.sock";};
       preStart = lib.optionalString (name == "ooye") ''
+        if ! ${lib.getExe pkgs.jq} -e '
+          (.guild_id | type == "string" and test("^[0-9]{17,20}$"))
+          and (.space_id | type == "string" and startswith("!"))
+          and (.channels | type == "object")
+          and (.rooms | type == "object")
+          and ((.rooms | keys) == (.channels | keys))
+          and (.channels | keys | all(test("^[0-9]{17,20}$")))
+          and (.channels | all(. == "chat" or . == "read_only" or . == "private_test"))
+          and (.rooms | all(type == "string" and startswith("!")))
+          and ([.rooms[]] | length == (unique | length))
+          and (.space_id as $s | .rooms | all(. != $s))
+          and (if (.channels | any(. == "private_test")) then (.channels | length) == 1 else true end)
+        ' "$CREDENTIALS_DIRECTORY/policy" >/dev/null 2>&1; then
+          echo "Invalid or ambiguous OOYE pairing policy" >&2
+          exit 1
+        fi
         if ! ${lib.getExe pkgs.jq} -e \
           --arg server ${lib.escapeShellArg config.lucidity.deployment.matrix.server_name} \
           --arg origin ${lib.escapeShellArg "https://${a.hostname}"} \
-          '.socket == 6693 and .url == "http://10.89.2.1:6693"
+          '.id == "ooye" and .socket == 6693 and .url == "http://10.89.2.1:6693"
+           and .sender_localpart == "_ooye_bot" and .ooye.namespace_prefix == "_ooye_"
+           and .receive_ephemeral == true and .protocols == ["discord"]
+           and .namespaces == {
+             users: [{exclusive: true, regex: ("^@_ooye_.*:" + ($server | split(".") | join("\\.")) + "$")}],
+             aliases: [{exclusive: true, regex: ("^#_ooye_.*:" + ($server | split(".") | join("\\.")) + "$")}]
+           }
+           and .as_token != .hs_token
+           and ([.as_token, .hs_token] | all(type == "string" and test("^[0-9a-f]{64}$")))
+           and .ooye.invite == [] and .ooye.max_file_size == 5000000
+           and .ooye.discord_origin == null and .ooye.discord_cdn_origin == null
            and .ooye.server_name == $server and .ooye.bridge_origin == $origin
            and .ooye.server_origin == "http://127.0.0.1:8008"
-           and ([.as_token, .hs_token, .ooye.discord_token] | all(type == "string" and length > 0))' \
+           and ([.ooye.discord_token, .ooye.discord_client_secret, .ooye.web_password]
+                | all(type == "string" and length >= 24))' \
           "$CREDENTIALS_DIRECTORY/registration" >/dev/null 2>&1; then
           echo "Invalid OOYE registration or mismatched Matrix identity" >&2
           exit 1
@@ -243,6 +270,10 @@ in {
         // lib.optionalAttrs (name == "ooye") {
           RuntimeDirectory = "ooye";
           RuntimeDirectoryMode = "0700";
+          LimitCORE = 0;
+          # Synthetic qualification runs must never reach a live gateway.
+          IPAddressDeny = lib.optionals (config.lucidity.environment == "test") ["any"];
+          IPAddressAllow = lib.optionals (config.lucidity.environment == "test") ["localhost" "10.89.2.0/24"];
         };
     })
     native;
