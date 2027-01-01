@@ -4,7 +4,7 @@
   pkgs,
   ...
 }: let
-  inherit (config.lucidity) deployment environment matrixBootstrap openpostPublic;
+  inherit (config.lucidity) deployment environment matrixBootstrap openpostAccessEnabled;
   inherit (deployment) dns;
   pinned = name: let
     inherit (deployment.workloads.${name}) repository digest platform;
@@ -35,7 +35,7 @@ in {
       dataMount = "/data";
       memory = "1280M";
       maxUpload = "100M";
-      meshOnly = !openpostPublic;
+      meshOnly = !openpostAccessEnabled;
       secretFiles = {
         jwt = secret "openpost" "jwt_secret";
         encryption = secret "openpost" "encryption_key";
@@ -51,7 +51,7 @@ in {
           OPENPOST_UPDATE_CHECK_ENABLED = "false";
           OPENPOST_TELEMETRY_ENABLED = "false";
         }
-        // lib.optionalAttrs openpostPublic {
+        // lib.optionalAttrs (environment == "production") {
           OPENPOST_DISABLE_REGISTRATIONS = "true";
         };
     };

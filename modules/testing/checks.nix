@@ -3,7 +3,20 @@
   lib,
   ...
 }: let
-  production = config.flake.nixosConfigurations.lucidity.config;
+  host = config.flake.nixosConfigurations.lucidity;
+  production = host.config;
+  withAccess = settings:
+    (host.extendModules {
+      modules = [
+        {
+          lucidity.deployment = lib.mkForce (production.lucidity.deployment
+            // {
+              openpost_public = true;
+              openpost_access = settings;
+            });
+        }
+      ];
+    }).config;
   test = config.flake.nixosConfigurations.lucidity-test.config;
   hooks = system: (builtins.head system.services.prometheus.alertmanager.configuration.receivers).webhook_configs;
   alerts = production.services.prometheus.alertmanager.configuration;
@@ -12,7 +25,7 @@
 in {
   perSystem = {pkgs, ...}: {
     checks = {
-      applications = import ../../tests/apps.nix {inherit pkgs lib production test;};
+      applications = import ../../tests/apps.nix {inherit pkgs lib production test withAccess;};
       platform-vm = import ../../tests/platform-vm.nix {inherit pkgs localModule;};
       platform = assert production.services.amazon-ssm-agent.enable;
       assert lib.elem "veth*" production.networking.dhcpcd.denyInterfaces;
@@ -56,7 +69,7 @@ in {
       && !production.services.loki.enable
       || (production.lucidity.deployment.extended_monitoring or false);
         pkgs.runCommand "lucidity-contracts" {
-          nativeBuildInputs = [pkgs.git pkgs.bash (pkgs.python3.withPackages (p: [p.bcrypt])) pkgs.jq pkgs.shellcheck pkgs.actionlint];
+          nativeBuildInputs = [pkgs.git pkgs.bash (pkgs.python3.withPackages (p: [p.bcrypt p.pyjwt p.cryptography])) pkgs.jq pkgs.shellcheck pkgs.actionlint];
           src = lib.fileset.toSource {
             root = ../..;
             fileset = lib.fileset.unions [../../scripts ../../tests ../../.github ../../deployments];
