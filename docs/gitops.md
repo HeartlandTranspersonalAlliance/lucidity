@@ -47,6 +47,8 @@ The instance role can read and verify releases. The host rejects invalid signatu
 
 The deployment journal on the data disk stores the sequence floor, pending transaction, quarantine and the three most recent distinct healthy closures. Local garbage-collection roots retain these closures. An activation failure immediately restores the previous system. A transient eight-minute guard and the next reconciliation handle interrupted trials. A failed sequence remains blocked until a newer approval arrives. Reach a broken host through SSM and inspect the journal before another rollout.
 
+For the [Matrix schema 22 cutover](recovery.md#matrix-schema-22-cutover), promote only a generation with separate storage and the startup guard. The digest-only update still points both images at the same database. The maintenance flag leaves automatic recovery enabled.
+
 For an ordinary rollback, approve a previously successful validation run through the same workflow. This creates a new signed sequence.
 
 ```console

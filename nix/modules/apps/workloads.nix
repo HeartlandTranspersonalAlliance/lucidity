@@ -67,7 +67,11 @@ in {
       port = 8008;
       containerPort = 8008;
       healthPath = "/_matrix/client/versions";
-      statePath = "/srv/lucidity/continuwuity";
+      # Older generations must keep their own pre-migration RocksDB tree.
+      statePath =
+        if environment == "production"
+        then "/srv/lucidity/continuwuity-v22"
+        else "/srv/lucidity/continuwuity";
       dataMount = "/var/lib/continuwuity";
       memory = "960M";
       maxUpload = "100M";
@@ -82,10 +86,13 @@ in {
           CONTINUWUITY_ADDRESS = "0.0.0.0";
           CONTINUWUITY_PORT = "8008";
           CONTINUWUITY_DB_CACHE_CAPACITY_MB = "128";
-          CONTINUWUITY_ALLOW_FEDERATION = "true";
           CONTINUWUITY_ALLOW_REGISTRATION = lib.boolToString matrixBootstrap;
           CONTINUWUITY_WELL_KNOWN__CLIENT = "https://${dns.matrix}";
           CONTINUWUITY_WELL_KNOWN__SERVER = "${dns.matrix}:443";
+        }
+        # In production the cutover guard supplies the only federation setting.
+        // lib.optionalAttrs (environment != "production") {
+          CONTINUWUITY_ALLOW_FEDERATION = "true";
         }
         // lib.optionalAttrs matrixBootstrap {
           CONTINUWUITY_REGISTRATION_TOKEN_FILE = "/run/secrets/registration";

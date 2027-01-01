@@ -21,6 +21,15 @@
   mapping = a: ["0:${toString (idBase a)}:65536"];
   registry = a: builtins.head (lib.splitString "/" a.image);
   isEcr = a: lib.hasSuffix ".dkr.ecr.us-east-2.amazonaws.com" (registry a);
+  matrixV22 = name: name == "continuwuity" && config.lucidity.environment == "production";
+  prepareMatrix = pkgs.writeShellApplication {
+    name = "lucidity-matrix-v22";
+    runtimeInputs = [pkgs.coreutils pkgs.util-linux];
+    text = ''
+      mountpoint -q /srv/lucidity
+      ${builtins.readFile ../../../scripts/matrix-v22.sh}
+    '';
+  };
   # Only the host-side pull gets a credential helper. Never pass the login
   # token, auth file or instance credentials into the app container.
   pullEcr = a: let
@@ -89,7 +98,8 @@ in {
         autoStart = "multi-user.target";
         unitConfig = {
           Requires = deps name a;
-          After = deps name a;
+          # Apply the HTTPS gate before the upgraded homeserver starts.
+          After = deps name a ++ lib.optional (matrixV22 name) "nginx.service";
           RequiresMountsFor = state a;
         };
         serviceConfig =
@@ -98,8 +108,13 @@ in {
             RestartSec = "10s";
             TimeoutStopSec = "60s";
           }
-          // lib.optionalAttrs (isEcr a) {
-            ExecStartPre = toString (pullEcr a);
+          // lib.optionalAttrs (matrixV22 name || isEcr a) {
+            ExecStartPre =
+              lib.optional (matrixV22 name) "${lib.getExe prepareMatrix} /srv/lucidity /run"
+              ++ lib.optional (isEcr a) (toString (pullEcr a));
+          }
+          // lib.optionalAttrs (matrixV22 name) {
+            RuntimeDirectory = "lucidity-matrix-v22";
           };
         containerConfig =
           {
@@ -124,6 +139,9 @@ in {
             volumes =
               lib.optional (a.statePath != null) "${a.statePath}:${a.dataMount}:rw"
               ++ lib.mapAttrsToList (key: _: "/run/lucidity/secrets/${name}-${key}:/run/secrets/${key}:ro") a.secretFiles;
+          }
+          // lib.optionalAttrs (matrixV22 name) {
+            environmentFiles = ["/run/lucidity-matrix-v22/federation.env"];
           }
           // lib.optionalAttrs (name == "openpost") (let
             probe = "wget -q -O /dev/null http://127.0.0.1:${toString a.containerPort}/api/v1/health";

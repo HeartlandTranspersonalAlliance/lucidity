@@ -45,6 +45,13 @@ class MatrixAlerts(unittest.TestCase):
             "alerts": [{"annotations": {"summary": "private-content"}}],
         }
         self.http = self.enterContext(patch.object(relay, "HTTPConnection"))
+        self.public = self.enterContext(patch.object(relay, "MATRIX_PUBLIC"))
+        self.public.is_file.return_value = True
+
+    def test_cutover_defers_delivery(self):
+        self.public.is_file.return_value = False
+        self.assertEqual(self.post(self.payload), 503)
+        self.http.assert_not_called()
 
     def post(self, payload, auth=b"Bearer fake-webhook", size=None):
         data = json.dumps(payload).encode()

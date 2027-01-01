@@ -21,6 +21,8 @@
   openpost = quadlets.containers.openpost.containerConfig;
   matrix = quadlets.containers.continuwuity.containerConfig;
   nginx = production.services.nginx;
+  matrixGate = nginx.virtualHosts.${deployment.dns.matrix}.extraConfig;
+  backup = builtins.fromJSON production.environment.etc."lucidity/backup.json".text;
   virtualHost = nginx.virtualHosts.${deployment.dns.openpost};
   protected = withAccess {
     team = "test-team";
@@ -51,6 +53,17 @@ in
     && probe.healthStartupSuccess == 1)
   [production test];
   assert matrix.publishPorts == ["127.0.0.1:8008:8008"];
+  assert lib.filter (lib.hasPrefix "/srv/lucidity/") matrix.volumes == ["/srv/lucidity/continuwuity-v22:/var/lib/continuwuity:rw"];
+  assert lib.elem {
+    unit = "continuwuity.service";
+    statePath = "/srv/lucidity/continuwuity-v22";
+  }
+  backup.sources;
+  assert !(matrix.environments ? CONTINUWUITY_ALLOW_FEDERATION);
+  assert matrix.environmentFiles == ["/run/lucidity-matrix-v22/federation.env"];
+  assert test.lucidity.apps.continuwuity.statePath == "/srv/lucidity/continuwuity";
+  assert test.lucidity.apps.continuwuity.environment.CONTINUWUITY_ALLOW_FEDERATION == "true";
+  assert lib.all (name: name == deployment.dns.matrix || !(lib.hasInfix "lucidity-matrix-v22" nginx.virtualHosts.${name}.extraConfig)) (lib.attrNames nginx.virtualHosts);
   assert openpost.networks != matrix.networks && openpost.uidMaps != matrix.uidMaps;
   assert lib.hasInfix "@sha256:" openpost.image && lib.hasInfix "@sha256:" matrix.image;
   assert appSecrets.openpost-jwt.owner != "root";
@@ -94,6 +107,10 @@ in
       grep -Fq -- '--health-startup-cmd' generated
       grep -Fq -- '--health-startup-timeout' generated
       grep -Fq '127.0.0.1:8008:8008' generated
+      grep -Fq 'bin/lucidity-matrix-v22 /srv/lucidity /run' generated
+      grep -Fq 'After=nginx.service' generated
+      grep -Fq '/srv/lucidity/continuwuity-v22:/var/lib/continuwuity:rw' generated
+      grep -Fq -- '--env-file /run/lucidity-matrix-v22/federation.env' generated
       grep -Fq 'lucidity-secrets.service' generated
       grep -Fq 'Requires=openpost-network.service' generated
       grep -Fq 'Requires=continuwuity-network.service' generated
@@ -105,6 +122,8 @@ in
         -nodes -days 1 -subj /CN=localhost -keyout key.pem -out cert.pem
       cp cert.pem fullchain.pem
       cp cert.pem chain.pem
+      PATH=${lib.makeBinPath [nginx.package pkgs.curl]}:$PATH bash ${./test-matrix-v22.sh} \
+        ${../scripts/matrix-v22.sh} ${pkgs.writeText "matrix-https-gate" matrixGate}
       for source in ${production.environment.etc."nginx/nginx.conf".source} ${test.environment.etc."nginx/nginx.conf".source} ${protected.environment.etc."nginx/nginx.conf".source}; do
         sed -e '/^[[:space:]]*listen[[:space:]]/s/:443\>/:8443/' \
           -e '/^[[:space:]]*listen[[:space:]]/s/:80\>/:8080/' \
