@@ -221,7 +221,13 @@ in {
       PrivateTmp = true;
       RestrictAddressFamilies = ["AF_INET"];
       IPAddressDeny = "any";
-      IPAddressAllow = "127.0.0.1/32";
+      # Podman translates the loopback destination to the private container
+      # address before the unit's cgroup packet filter sees it. The address
+      # changes on recreation, so allow only the Matrix workload's own subnet.
+      IPAddressAllow = [
+        "127.0.0.1/32"
+        "10.89.${toString cfg.apps.continuwuity.slot}.0/24"
+      ];
       LimitCORE = 0;
     };
   };
