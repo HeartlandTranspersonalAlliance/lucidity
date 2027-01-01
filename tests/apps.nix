@@ -3,6 +3,7 @@
   pkgs,
   production,
   test,
+  withAccess,
 }: let
   inherit (production.lucidity) apps appSecrets deployment;
   quadlets = production.virtualisation.quadlet;
@@ -21,6 +22,12 @@
   matrix = quadlets.containers.continuwuity.containerConfig;
   nginx = production.services.nginx;
   virtualHost = nginx.virtualHosts.${deployment.dns.openpost};
+  protected = withAccess {
+    team = "test-team";
+    audience = lib.concatStrings (lib.replicate 64 "a");
+  };
+  unconfigured = withAccess {};
+  accessHost = protected.services.nginx.virtualHosts.${deployment.dns.openpost};
   files = lib.filterAttrs (name: _: lib.hasPrefix "containers/systemd/" name) production.environment.etc;
   units = pkgs.linkFarm "lucidity-quadlets" (lib.mapAttrsToList (name: f: {
       name = builtins.baseNameOf name;
@@ -48,8 +55,18 @@ in
   assert appSecrets.openpost-jwt.owner != "root";
   assert openpost.environments.OPENPOST_APP_URL == "https://${deployment.dns.openpost}";
   assert apps.openpost.meshOnly == !production.lucidity.openpostPublic;
-  assert production.lucidity.openpostPublic == (openpost.environments.OPENPOST_DISABLE_REGISTRATIONS or "false" == "true");
+  assert openpost.environments.OPENPOST_DISABLE_REGISTRATIONS == "true";
   assert (!apps.openpost.meshOnly || lib.hasInfix "$lucidity_admin" virtualHost.extraConfig);
+  assert !(test.systemd.services ? lucidity-openpost-access);
+  assert unconfigured.lucidity.apps.openpost.meshOnly && !(unconfigured.systemd.services ? lucidity-openpost-access);
+  assert lib.any (a: !a.assertion && lib.hasPrefix "Public OpenPost requires" a.message) unconfigured.assertions;
+  assert !protected.lucidity.apps.openpost.meshOnly && protected.systemd.services ? lucidity-openpost-access;
+  assert protected.systemd.sockets.lucidity-openpost-access.socketConfig.SocketMode == "0600";
+  assert lib.hasInfix "auth_request /_lucidity_openpost_access;" accessHost.locations."/".extraConfig;
+  assert lib.hasInfix "internal;" accessHost.locations."= /_lucidity_openpost_access".extraConfig;
+  assert accessHost.locations."^~ /api/v1/internal/".return == "404";
+  assert lib.all (name: name == deployment.dns.openpost || !(protected.services.nginx.virtualHosts.${name}.locations ? "= /_lucidity_openpost_access")) (lib.attrNames protected.services.nginx.virtualHosts);
+  assert !(lib.hasInfix deployment.dns.openpost (builtins.toJSON protected.services.prometheus.scrapeConfigs));
   assert matrix.environments.CONTINUWUITY_ALLOW_REGISTRATION == lib.boolToString production.lucidity.matrixBootstrap;
   assert matrix.environments.CONTINUWUITY_SERVER_NAME == deployment.matrix.server_name;
   assert virtualHost.forceSSL && virtualHost.useACMEHost == deployment.dns.apps;
@@ -80,7 +97,7 @@ in
         -nodes -days 1 -subj /CN=localhost -keyout key.pem -out cert.pem
       cp cert.pem fullchain.pem
       cp cert.pem chain.pem
-      for source in ${production.environment.etc."nginx/nginx.conf".source} ${test.environment.etc."nginx/nginx.conf".source}; do
+      for source in ${production.environment.etc."nginx/nginx.conf".source} ${test.environment.etc."nginx/nginx.conf".source} ${protected.environment.etc."nginx/nginx.conf".source}; do
         sed -e '/^[[:space:]]*listen[[:space:]]/s/:443\>/:8443/' \
           -e '/^[[:space:]]*listen[[:space:]]/s/:80\>/:8080/' \
           -e "s|/run/nginx/nginx.pid|$PWD/nginx.pid|g" \

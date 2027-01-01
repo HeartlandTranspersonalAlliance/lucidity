@@ -59,6 +59,7 @@
               "^~ /transactions/".return = "404";
             }
             // lib.optionalAttrs (name == "openpost") {
+              "= /api/v1/internal".return = "404";
               "^~ /api/v1/internal/".return = "404";
             };
         }

@@ -61,12 +61,18 @@ in {
     ./apps/workloads.nix
     ./apps/runtime.nix
     ./apps/edge.nix
+    ./apps/openpost-access.nix
     ./apps/health.nix
   ];
 
   options.lucidity = {
     apps = option (types.attrsOf app) {};
     openpostPublic = option types.bool (deployment.openpost_public or false);
+    openpostAccessEnabled = mkOption {
+      type = types.bool;
+      readOnly = true;
+      description = "Production OpenPost has a configured Access verifier.";
+    };
     matrixBootstrap = option types.bool (deployment.matrix_bootstrap or false);
   };
 

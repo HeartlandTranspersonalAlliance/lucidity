@@ -6,7 +6,9 @@
 }: let
   cfg = config.lucidity;
   prod = cfg.environment == "production";
-  probes = lib.filterAttrs (_: a: a.enable && a.hostname != null && !a.meshOnly && a.healthPath != null) cfg.apps;
+  # OpenPost requires a signed Access identity. The loopback health check
+  # verifies actual readiness without treating an Access login page as success.
+  probes = lib.filterAttrs (name: a: name != "openpost" && a.enable && a.hostname != null && !a.meshOnly && a.healthPath != null) cfg.apps;
   loopback = "127.0.0.1";
   rule = alert: expr: duration: summary: {
     inherit alert expr;

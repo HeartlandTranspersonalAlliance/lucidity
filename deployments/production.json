@@ -45,7 +45,11 @@
     "172.64.0.0/13",
     "131.0.72.0/22"
   ],
-  "openpost_public": false,
+  "openpost_public": true,
+  "openpost_access": {
+    "team": "odd-dream-34f9",
+    "audience": "b17bb1f325aacda0a5ef2b0c190900d75df0430aec67888fc2a435b6e6991005"
+  },
   "matrix_bootstrap": false,
   "matrix_alerts_enabled": true,
   "ooye_enabled": false,
