@@ -51,6 +51,14 @@ The verifier runs behind an Nginx-only Unix socket. It refreshes signing keys ov
 
 Configure [provider applications](https://openpo.st/docs/self-hosting/integrations) for the production HTTPS origin and connect accounts. Check callbacks and test media fetches. Access can block unattended provider requests. Review those integrations separately before enabling them and avoid broad path exceptions. Nginx accepts up to 100 MiB for uploads. Cloudflare and provider limits also apply. Leave any previous scheduler disabled to prevent duplicate publishing.
 
+### Signed media for providers
+
+With production Access configured and enabled, `OPENPOST_MEDIA_URL` points to `https://apps.heartlandta.org/media`. OpenPost v9.48.1 generates [15-minute bearer URLs](https://github.com/getopenpost/openpost/blob/v9.48.1/apps/server/internal/services/publicurl/media.go) for provider downloads and readiness checks. Anyone with a valid link can read that file until expiry. The setting applies to all providers. The library, thumbnails, API and sign-in remain on the protected OpenPost host.
+
+Before promotion, bypass caching at Cloudflare for this specific host and path, disable media transformations there and exclude signed URLs from logs. Keep the Access policy unchanged. The apps host accepts only GET and HEAD for a UUID with a matching JPG, PNG, WebP, MP4 or MOV suffix and exactly `exp` and `sig`. Nginx strips credentials and verifies the stored type by requesting HEAD from OpenPost before streaming. OpenPost checks the signature and expiry on both requests. Extensionless files and other formats fail closed.
+
+Run `nix build .#checks.x86_64-linux.applications` for the loopback Nginx test with synthetic media. Before publishing, use a disposable image to check an anonymous signed HEAD and GET, a single byte range (206), and denial of missing, malformed, expired and altered links. Verify `Cache-Control: private, no-store` with no edge cache hits. Check the protected library separately and confirm anonymous browsers still face Access on OpenPost. Keep test links out of terminal history and reports. Disabling public Access in the inventory removes both the apps route and the media URL override.
+
 Use `lucidity backup run` before image changes. The backup stops the service before copying bundled PostgreSQL. After a migration, restore the matching data snapshot, original keys and image digest together. Check a saved draft, its media and the queue before resuming delivery.
 
 ## Matrix and OOYE

@@ -1,0 +1,40 @@
+:root {
+  color-scheme: light;
+  --ink: #163d37;
+  --rule: #d3d9ce;
+  --rust: #934223;
+  background: #fbfaf5;
+  color: var(--ink);
+  font: 106.25%/1.65 system-ui, sans-serif;
+}
+
+body { max-width: 64rem; margin: auto; padding: 0 clamp(1.25rem, 5vw, 4rem); }
+a { color: #116357; text-decoration-thickness: .07em; text-underline-offset: .2em; }
+a:hover { color: var(--rust); }
+a:focus-visible { outline: 3px solid var(--rust); outline-offset: 5px; }
+header, footer, nav, .brand { display: flex; align-items: center; flex-wrap: wrap; }
+header, footer { justify-content: space-between; gap: 1rem; font-size: .9rem; }
+header { padding: 1.5rem 0; border-bottom: 1px solid var(--rule); }
+.brand { gap: .72rem; color: var(--ink); font: bold 1.04rem/1.08 Georgia, serif; text-decoration: none; }
+nav { gap: clamp(1rem, 3vw, 2rem); }
+nav a { color: inherit; text-decoration: none; padding: .4rem 0; }
+nav a:hover, nav [aria-current] { text-decoration: underline; text-underline-offset: .5em; }
+nav [aria-current] { color: var(--rust); font-weight: 650; }
+main { max-width: 41rem; margin: clamp(2.75rem, 8vw, 5rem) auto; }
+p { margin: .75em 0; color: #2d4441; }
+.label { color: var(--rust); font-size: .78rem; letter-spacing: .15em; text-transform: uppercase; font-weight: 700; }
+h1, h2 { font-family: Georgia, serif; font-weight: 500; line-height: 1.1; }
+h1 { font-size: clamp(2.55rem, 6vw, 4.25rem); letter-spacing: -.045em; margin: .25em 0; }
+h2 { font-size: 1.6rem; letter-spacing: -.025em; margin: 0; }
+.lead { font: 1.35rem/1.48 Georgia, serif; color: #38615a; padding-bottom: 1.65rem; border-bottom: 1px solid var(--rule); }
+section { margin-top: 2.15rem; }
+.action { display: inline-flex; gap: 1rem; margin-top: 1rem; background: var(--ink); color: white; padding: .72rem 1.3rem; border-radius: .38rem; text-decoration: none; font-weight: 600; }
+.action:hover { color: white; background: #14675c; }
+footer { border-top: 1px solid var(--rule); padding: 1.4rem 0 2rem; }
+footer a:first-child { color: inherit; font-weight: 600; text-decoration: none; }
+@media (max-width: 35rem) {
+  header { flex-direction: column; align-items: flex-start; }
+  nav { gap: 1.65rem; }
+  main { margin: 2rem auto 3rem; }
+  .lead { font-size: 1.22rem; }
+}
