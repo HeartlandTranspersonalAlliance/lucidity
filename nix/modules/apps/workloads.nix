@@ -121,18 +121,16 @@ in {
       kind = "static";
       hostname = dns.apps;
       healthPath = "/";
-      root = pkgs.writeTextDir "index.html" ''
-        <!doctype html>
-        <html lang="en">
-          <meta charset="utf-8">
-          <meta name="viewport" content="width=device-width, initial-scale=1">
-          <title>Heartland Transpersonal Alliance</title>
-          <main>
-            <h1>Heartland Transpersonal Alliance</h1>
-            <p><a href="https://heartlandta.org/">Visit the main website</a></p>
-          </main>
-        </html>
-      '';
+      root = pkgs.linkFarm "lucidity-public" (map (name: {
+          inherit name;
+          path = ../../../static + "/${name}";
+        }) [
+          "index.html"
+          "publishing/index.html"
+          "publishing/publishing.css"
+          "publishing/privacy/index.html"
+          "publishing/terms/index.html"
+        ]);
     };
   };
 }
