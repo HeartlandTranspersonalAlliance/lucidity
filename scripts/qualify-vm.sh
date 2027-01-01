@@ -47,6 +47,19 @@ until check 2>/run/lucidity-readiness.log; do
   sleep 5
 done
 echo "Workloads ready after ${SECONDS}s"
+# An eventual HTTP success alone can hide a failed Podman startup unit.
+# Even a transient unit failure can abort a live switch-to-configuration.
+openpost_id=$(podman container inspect --format '{{.ID}}' openpost)
+[[ $openpost_id =~ ^[a-f0-9]{64}$ ]]
+for ((i=0; i<30; i++)); do
+  [[ $(podman container inspect --format '{{.State.Health.Status}}' openpost) == healthy ]] && break
+  sleep 1
+done
+[[ $(podman container inspect --format '{{.State.Health.Status}}' openpost) == healthy ]]
+if journalctl -b -q --grep="^${openpost_id}(-[a-f0-9]+)?[.]service: Failed with result" --no-pager; then
+  echo "OpenPost failed a transient health unit during startup" >&2
+  exit 1
+fi
 lucidity backup init
 echo synthetic > /srv/lucidity/openpost/restore-probe
 start=$SECONDS
