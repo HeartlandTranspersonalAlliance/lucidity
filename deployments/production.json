@@ -47,6 +47,7 @@
   ],
   "openpost_public": false,
   "matrix_bootstrap": false,
+  "matrix_alerts_enabled": true,
   "ooye_enabled": false,
   "extended_monitoring": false,
   "openbao": false,

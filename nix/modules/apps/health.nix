@@ -30,6 +30,9 @@ in {
         systemctl is-active --quiet nginx.service
         systemctl is-active --quiet alertmanager.service
         systemctl is-active --quiet alertmanager-ntfy.service
+        ${lib.optionalString (config.systemd.services ? lucidity-matrix-alerts) ''
+          systemctl is-active --quiet lucidity-matrix-alerts.service
+        ''}
         ${lib.concatStringsSep "\n" (lib.mapAttrsToList probe apps)}
       '';
     })
