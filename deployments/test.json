@@ -38,9 +38,9 @@
   "workloads": {
     "continuwuity": {
       "repository": "docker.io/jadedblueeyes/continuwuity",
-      "version": "v26.7.3",
+      "version": "v26.11.1",
       "platform": "linux/amd64",
-      "digest": "sha256:55397612f3e78150f8bfce2413c6912b3046e05cd30c895644fd5df4eb4f96db"
+      "digest": "sha256:85e6ebbd27532cc71c7be3cd41357fb13c03ddf8cffce348eda396caf45e2fc2"
     },
     "openpost": {
       "repository": "ghcr.io/getopenpost/openpost",
