@@ -14,6 +14,7 @@ import uuid
 
 
 LISTEN = ("127.0.0.1", 9386)
+MATRIX_PUBLIC = Path("/run/lucidity-matrix-v22/public")
 SENDER = "@lucidity-alerts:heartlandta.org"
 OWNER = "@dale:heartlandta.org"
 NAMES = {
@@ -104,6 +105,10 @@ class Hook(BaseHTTPRequestHandler):
                 raise ValueError
         except (KeyError, TypeError, ValueError, RecursionError):
             self.send_error(400)
+            return
+        if not MATRIX_PUBLIC.is_file():
+            # Keep the webhook available for health checks. Alertmanager retries.
+            self.send_error(503)
             return
         try:
             self.server.matrix.send(name, status)

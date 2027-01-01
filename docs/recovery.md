@@ -32,6 +32,48 @@ The backup shares a lock with the deployment service. It stops active writers, c
 
 Inspect `/var/lib/lucidity-restore/drill01/srv/lucidity/.backup-stage/`. Compare `images.json` with the chosen successful release. Check the directories listed in `/etc/lucidity/backup.json`, ownership, sample hashes, Matrix signing identity and the optional `postgres.sql`. Verify the recovery point in AWS Backup independently. Record snapshot IDs, recovery time, integrity results, downtime and follow-up work. Securely retire the drill directory after review.
 
+## Matrix schema 22 cutover
+
+Continuwuity [v26.7.3 requires schema 19](https://github.com/continuwuity/continuwuity/blob/v26.7.3/src/service/migrations.rs#L258-L265). [v26.11.1 advances to schema 22](https://github.com/continuwuity/continuwuity/blob/v26.11.1/src/service/migrations.rs#L129-L174) and can continue rewriting events after startup. Keep the legacy directory intact for the old generation. Never point it at the migrated copy.
+
+1. Schedule Matrix downtime. Verify the old digest, the signing identity, a fresh backup and a verified isolated restore. Confirm no pending deployment, no bridge and enough space for the new tree, migration and backup staging. Stop `lucidity-gitops.timer` and `lucidity-backup.timer` before promotion and wait for their services to finish. Keep SSM available and prevent concurrent promotions.
+2. Run this once in a dedicated root Bash shell. Both locks must cover the stop and copy. The old service must stay down until activation. If interrupted, preserve both trees and investigate before retrying.
+
+```bash
+set -euo pipefail
+umask 077
+exec 8>>/run/lock/lucidity-gitops.lock 9>>/var/lib/lucidity/backup.lock
+flock -n 8
+flock -n 9
+cd /srv/lucidity
+mountpoint -q .
+test -s continuwuity/CURRENT
+test ! -L continuwuity
+for path in continuwuity-v22 .matrix-v22-public /run/lucidity-matrix-v22-probe; do
+  [[ ! -e $path && ! -L $path ]]
+done
+systemctl stop continuwuity.service
+test "$(systemctl show -p ActiveState --value continuwuity.service)" = inactive
+active=$(podman ps --filter 'name=^continuwuity$' --format '{{.Names}}')
+test -z "$active"
+stage=$(mktemp -d .matrix-copy.XXXXXXXX)
+cp -a --reflink=auto -- continuwuity "$stage/db"
+cmp continuwuity/CURRENT "$stage/db/CURRENT"
+sync -f "$stage"
+mv -T --no-copy --no-clobber "$stage/db" continuwuity-v22
+rmdir "$stage"
+sync -f .
+exit
+```
+
+3. After the shell releases both locks, promote the reviewed, validated cutover with maintenance approval. Start `lucidity-gitops.service` and check the journal, default generation, running image and `/etc/lucidity/health`. Confirm `/run/lucidity-matrix-v22/federation.env` contains `CONTINUWUITY_ALLOW_FEDERATION=false`. The Matrix HTTPS host returns 503 outside direct loopback GET probes. The alert relay defers delivery. Verify public 503 and local TLS versions, then restart Matrix and recheck. Keep the timers paused and check their status after activation.
+4. Once the new generation has committed, enable a private probe with `sudo touch /run/lucidity-matrix-v22-probe` and `sudo systemctl restart continuwuity.service`. **This permits outgoing federation.** Inbound access and alert delivery stay closed. Use loopback HTTPS with the real hostname to verify `/_matrix/client/versions`, `/_matrix/federation/v1/version`, and `/_matrix/key/v2/server`. Compare the server name and canonical `verify_keys` digest with the baseline. Recheck the public 503. Remove the probe file and restart to disable federation if pausing here.
+5. After acceptance remove the probe file, install the persistent gate with `sudo install -m 0600 /dev/null /srv/lucidity/.matrix-v22-public` and restart Matrix. Verify public HTTPS, federation, signing identity and alert delivery. Take and verify a new backup, then resume both timers. The gate is evaluated on every service start. Hosts without a legacy directory follow normal first-install behavior.
+
+During a failed trial the old generation uses its untouched directory. Verify which release is active before starting anything. If the new generation committed but no writes escaped, close the gate, remove the probe, stop Matrix and confirm the previous healthy generation uses the preserved tree before a maintenance rollback. After traffic resumes, switching to the old tree discards subsequent writes. Isolate writers and plan recovery with a compatible release instead. An interrupted or abandoned trial needs a new offline copy if the old service ran again.
+
+Restic stages the active directory by basename. Restore `.backup-stage/continuwuity` with the old release and `.backup-stage/continuwuity-v22` with the new one. Check the accompanying `images.json`. The legacy tree and approval marker are outside new application snapshots. Keep a restored host isolated until verified.
+
 ## Recover application state
 
 1. Choose one recovery point and its compatible release. Stop promotions and place the edge in quarantine if necessary. Preserve SSM access. Stop `lucidity-gitops.timer` and `lucidity-backup.timer`, wait for active jobs to finish, and record the current deployment status. Capture a pre-recovery backup if safe.

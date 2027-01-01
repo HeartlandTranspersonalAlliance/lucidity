@@ -52,6 +52,10 @@
     };
   });
   apps = lib.filterAttrs (_: a: a.enable) config.lucidity.apps;
+  stateName = name:
+    if name == "continuwuity" && config.lucidity.environment == "production"
+    then "continuwuity-v22"
+    else name;
   unique = field: let
     vals = builtins.filter (v: v != null) (map (a: a.${field}) (lib.attrValues apps));
   in
@@ -95,7 +99,7 @@ in {
         && (a.hostname == null || a.kind == "static" || a.port != null)
         && (a.healthPath == null || a.hostname != null)
         && (!a.backup || a.statePath != null)
-        && (a.statePath == null || a.statePath == "/srv/lucidity/${name}")
+        && (a.statePath == null || a.statePath == "/srv/lucidity/${stateName name}")
         && (a.kind != "static" || (a.root != null && a.hostname != null && a.statePath == null && a.secretFiles == {}))
         && (a.kind != "timer" || (a.schedule != null && a.command != null && a.hostname == null))
         && (a.kind != "native" || a.command != null || name == "ntfy")

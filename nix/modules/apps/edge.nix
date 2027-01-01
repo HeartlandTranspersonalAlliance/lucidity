@@ -44,6 +44,15 @@
           ''
           + lib.optionalString a.meshOnly ''
             if ($lucidity_admin = 0) { return 403; }
+          ''
+          + lib.optionalString (production && name == "continuwuity") ''
+            # Only direct loopback health checks may bypass the migration gate.
+            open_file_cache off;
+            set $matrix_closed 1;
+            if (-f /run/lucidity-matrix-v22/public) { set $matrix_closed 0; }
+            set $matrix_probe "$realip_remote_addr:$request_method:$uri";
+            if ($matrix_probe ~ "^(127[.]0[.]0[.]1|::1):GET:/_matrix/(client/versions|federation/v1/version|key/v2/server)$") { set $matrix_closed 0; }
+            if ($matrix_closed) { return 503; }
           '';
       }
       // (
