@@ -56,7 +56,7 @@ Provision the empty secret containers in AWS Secrets Manager using the approved 
 | `openpost` | `jwt_secret`, `encryption_key` | Independent, stable keys for the fresh installation |
 | `matrix` | `registration_token` | Only for temporary private registration |
 | `matrix` | `alerts_access_token`, `alerts_room_id` | Required before enabling production Matrix alerts |
-| `ooye` | `registration` | Only after Matrix and Discord enrollment |
+| `ooye` | `registration`, `policy` | Stage both before appservice registration and the first enabled release |
 
 The resolver creates private files in `/run/lucidity/secrets`. Services receive systemd credentials or individual read-only mounts. The publisher token provisions a write-only ntfy user for `lucidity-alerts`. Use [application enrollment](applications.md) for the detailed field contracts.
 

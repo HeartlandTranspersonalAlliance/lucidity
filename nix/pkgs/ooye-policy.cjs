@@ -150,7 +150,23 @@ async function matrix(event, bot, context) {
   }
   if (!["m.room.message", "m.sticker", "m.reaction", "m.room.redaction"].includes(event.type)) return false
   if (event.content?.["m.relates_to"]?.key === "🔁" || event.content?.["m.relates_to"]?.rel_type === "m.thread") return false
-  return relay(context, event.room_id, true)
+  if (!await relay(context, event.room_id, true)) return false
+  // OOYE looks up mapped messages by event ID. Keep edits, reactions,
+  // replies and redactions within the originating Matrix room, even after
+  // a policy change. The homeserver is authoritative for event membership.
+  const relations = [event.content?.["m.relates_to"], event.content?.["m.new_content"]?.["m.relates_to"]]
+  const targets = new Set([event.redacts, event.content?.redacts])
+  for (const relation of relations) {
+    targets.add(relation?.event_id)
+    targets.add(relation?.["m.in_reply_to"]?.event_id)
+  }
+  targets.delete(undefined)
+  for (const target of targets) {
+    if (typeof target !== "string" || !target.startsWith("$")) return false
+    const original = await context.api.getEvent(event.room_id, target).catch(() => null)
+    if (original?.room_id !== event.room_id || original.event_id !== target) return false
+  }
+  return true
 }
 
 module.exports = {guild, installQuery, space, pair, target, owner, loginRoom, mode, writable, protect, relay, matrix}

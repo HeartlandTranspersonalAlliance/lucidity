@@ -68,6 +68,10 @@ deps.mreq = {
 }
 let loginURL
 const api = {
+  async getEvent(roomID, eventID) {
+    if (eventID === "$missing") throw Error("Not found")
+    return {room_id: eventID === "$here" ? roomID : unrelated, event_id: eventID}
+  },
   async joinRoom(target) { joined.push(target) },
   async getInviteState(target) { return {name: "Named", type: target === space ? "m.space" : null} },
   async sendEvent(target, type, content) {
@@ -240,6 +244,19 @@ async function visit(path, body) {
   const outgoing = () => policy.matrix(msg, bot, context)
   const incoming = () => policy.relay(context, id, false)
   assert.ok(await outgoing() && await incoming())
+  for (const event_id of ["$here", "$other", "$missing", "invalid"]) {
+    const related = [
+      {type: "m.reaction", content: {"m.relates_to": {rel_type: "m.annotation", key: "✅", event_id}}},
+      {type: "m.room.redaction", redacts: event_id},
+      {type: "m.room.redaction", content: {redacts: event_id}},
+      {content: {"m.relates_to": {rel_type: "m.replace", event_id}}},
+      {content: {"m.relates_to": {"m.in_reply_to": {event_id}}}},
+      {content: {"m.new_content": {"m.relates_to": {"m.in_reply_to": {event_id}}}}}
+    ]
+    for (const change of related) {
+      assert.equal(await policy.matrix({...msg, ...change}, bot, context), event_id === "$here")
+    }
+  }
   assert.equal(await empty.relay(context, id, false), false)
   const updateSpace = db.prepare("UPDATE guild_space SET space_id = ?")
   updateSpace.run(unrelated)

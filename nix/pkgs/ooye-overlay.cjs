@@ -165,6 +165,9 @@ patch("m2d/event-dispatcher.js", (r, cut) => {
   ].join("\n\t\t\t"))
   r('await sendError(event.room_id, "Matrix", type, e, event)', 'console.warn("OOYE Matrix event blocked")')
   r("await matrixCommandHandler.execute(event)", "")
+  // An individual reaction or typing event must not rename the bot server-wide.
+  r("await nickname.setNicknameFromRoomID(event.room_id)", "")
+  r("await nickname.setNicknameFromGuildID(row.guild_id)", "")
   cut("const upgraded = await roomUpgrade.onBotMembership", "\n\t}")
   cut("console.error(e)\n\t\t\treturn await api.leaveRoomWithReason", "\n\t\t}", 'throw Error("Cannot verify room invitation")')
 })
