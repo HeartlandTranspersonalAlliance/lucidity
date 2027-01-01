@@ -53,6 +53,9 @@ in {
         }
         // lib.optionalAttrs (environment == "production") {
           OPENPOST_DISABLE_REGISTRATIONS = "true";
+        }
+        // lib.optionalAttrs openpostAccessEnabled {
+          OPENPOST_MEDIA_URL = "https://${dns.apps}/media";
         };
     };
 

@@ -28,6 +28,7 @@
   };
   unconfigured = withAccess {};
   accessHost = protected.services.nginx.virtualHosts.${deployment.dns.openpost};
+  media = protected.services.nginx.virtualHosts.${deployment.dns.apps}.locations;
   files = lib.filterAttrs (name: _: lib.hasPrefix "containers/systemd/" name) production.environment.etc;
   units = pkgs.linkFarm "lucidity-quadlets" (lib.mapAttrsToList (name: f: {
       name = builtins.baseNameOf name;
@@ -65,6 +66,13 @@ in
   assert lib.hasInfix "auth_request /_lucidity_openpost_access;" accessHost.locations."/".extraConfig;
   assert lib.hasInfix "internal;" accessHost.locations."= /_lucidity_openpost_access".extraConfig;
   assert accessHost.locations."^~ /api/v1/internal/".return == "404";
+  assert protected.virtualisation.quadlet.containers.openpost.containerConfig.environments.OPENPOST_MEDIA_URL == "https://${deployment.dns.apps}/media";
+  assert lib.all (system: !(system.lucidity.apps.openpost.environment ? OPENPOST_MEDIA_URL) && !(system.services.nginx.virtualHosts.${system.lucidity.deployment.dns.apps}.locations ? "^~ /media/")) [test unconfigured];
+  assert lib.hasInfix "auth_request /_lucidity_media_check;" media."^~ /media/".extraConfig;
+  assert lib.hasInfix "proxy_method HEAD;" media."= /_lucidity_media_check".extraConfig;
+  assert lib.hasInfix "if ($lucidity_media_allowed = 0)" media."@lucidity_media_read".extraConfig;
+  assert lib.hasInfix "proxy_set_header Range $http_range;" media."@lucidity_media_read".extraConfig;
+  assert lib.all (name: lib.all (setting: lib.hasInfix setting media.${name}.extraConfig) ["internal;" "proxy_pass_request_headers off;" "proxy_pass_request_body off;" "proxy_cache off;" "access_log off;" "no-store" "nosniff" "sandbox"]) ["= /_lucidity_media_check" "@lucidity_media_read"];
   assert lib.all (name: name == deployment.dns.openpost || !(protected.services.nginx.virtualHosts.${name}.locations ? "= /_lucidity_openpost_access")) (lib.attrNames protected.services.nginx.virtualHosts);
   assert !(lib.hasInfix deployment.dns.openpost (builtins.toJSON protected.services.prometheus.scrapeConfigs));
   assert matrix.environments.CONTINUWUITY_ALLOW_REGISTRATION == lib.boolToString production.lucidity.matrixBootstrap;
@@ -105,4 +113,6 @@ in
           -e "s|/run/lucidity-tls/|$PWD/|g" "$source" > nginx.conf
         ${nginx.package}/bin/nginx -e stderr -p "$PWD" -c "$PWD/nginx.conf" -t
       done
+      ${pkgs.python3}/bin/python3 -I -B ${./test_openpost_media.py} \
+        ${nginx.package}/bin/nginx ${import ./openpost-media.nix {inherit pkgs;}}
     ''
