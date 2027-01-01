@@ -12,6 +12,7 @@ in {
       applications = import ../../tests/apps.nix {inherit pkgs lib production test;};
       platform-vm = import ../../tests/platform-vm.nix {inherit pkgs localModule;};
       platform = assert production.services.amazon-ssm-agent.enable;
+      assert lib.elem "veth*" production.networking.dhcpcd.denyInterfaces;
       assert production.networking.firewall.allowedTCPPorts == [];
       assert production.services.openssh.settings.PermitRootLogin == "no";
       assert production.services.nebula.networks.mesh.isLighthouse;
