@@ -125,16 +125,26 @@ in {
               lib.optional (a.statePath != null) "${a.statePath}:${a.dataMount}:rw"
               ++ lib.mapAttrsToList (key: _: "/run/lucidity/secrets/${name}-${key}:/run/secrets/${key}:ro") a.secretFiles;
           }
-          // lib.optionalAttrs (name == "openpost") {
+          // lib.optionalAttrs (name == "openpost") (let
+            probe = "wget -q -O /dev/null http://127.0.0.1:${toString a.containerPort}/api/v1/health";
+          in {
+            # Podman's first check runs before OpenPost binds its socket. Even
+            # during the start period a nonzero exit fails the transient
+            # systemd unit and aborts a live NixOS switch. Retry in that unit.
+            healthStartupCmd = "until ${probe}; do sleep 1; done";
+            healthStartupTimeout = "60s";
+            healthStartupInterval = "10s";
+            healthStartupRetries = 2;
+            healthStartupSuccess = 1;
             # Podman cannot rely on Docker HEALTHCHECK metadata when pulling
             # an OCI manifest. Define the probe alongside its failure action.
-            healthCmd = "wget -q -O /dev/null http://127.0.0.1:${toString a.containerPort}/api/v1/health";
+            healthCmd = probe;
             healthInterval = "30s";
             healthStartPeriod = "120s";
             healthTimeout = "3s";
             healthRetries = 3;
             healthOnFailure = "kill";
-          };
+          });
       })
       containers;
   };

@@ -33,7 +33,14 @@ in
   assert lib.all (system: let
     probe = system.virtualisation.quadlet.containers.openpost.containerConfig;
   in
-    probe.healthOnFailure == "kill" && lib.hasInfix "http://127.0.0.1:8080/api/v1/health" probe.healthCmd)
+    probe.healthOnFailure
+    == "kill"
+    && lib.hasInfix "http://127.0.0.1:8080/api/v1/health" probe.healthCmd
+    && probe.healthStartupCmd == "until ${probe.healthCmd}; do sleep 1; done"
+    && probe.healthStartupTimeout == "60s"
+    && probe.healthStartupInterval == "10s"
+    && probe.healthStartupRetries == 2
+    && probe.healthStartupSuccess == 1)
   [production test];
   assert matrix.publishPorts == ["127.0.0.1:8008:8008"];
   assert openpost.networks != matrix.networks && openpost.uidMaps != matrix.uidMaps;
@@ -59,6 +66,8 @@ in
       ${pkgs.podman}/libexec/podman/quadlet -dryrun > generated
       grep -Fq '127.0.0.1:8090:8080' generated
       grep -Fq 'http://127.0.0.1:8080/api/v1/health' generated
+      grep -Fq -- '--health-startup-cmd' generated
+      grep -Fq -- '--health-startup-timeout' generated
       grep -Fq '127.0.0.1:8008:8008' generated
       grep -Fq 'lucidity-secrets.service' generated
       grep -Fq 'Requires=openpost-network.service' generated
