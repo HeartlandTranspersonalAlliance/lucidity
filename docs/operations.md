@@ -47,6 +47,7 @@ Provision the empty secret containers in AWS Secrets Manager using the approved 
 | `cloudflare` | `dns_api_token` | Scoped DNS-01 credential for this zone |
 | `openpost` | `jwt_secret`, `encryption_key` | Independent, stable keys for the fresh installation |
 | `matrix` | `registration_token` | Only for temporary private registration |
+| `matrix` | `alerts_access_token`, `alerts_room_id` | Required before enabling production Matrix alerts |
 | `ooye` | `registration` | Only after Matrix and Discord enrollment |
 
 The resolver creates private files in `/run/lucidity/secrets`. Services receive systemd credentials or individual read-only mounts. The publisher token provisions a write-only ntfy user for `lucidity-alerts`. Use [application enrollment](applications.md) for the detailed field contracts.
@@ -95,3 +96,23 @@ Use mesh SSH port forwarding for loopback Prometheus on 9090 and Alertmanager on
 Create an ntfy reader using the interactive `ntfy user add` command with the service database as `ntfy-sh`. Grant it `ntfy access USER lucidity-alerts ro` and subscribe over HTTPS. Keep anonymous access denied. Test that an unauthenticated publish fails, a controlled firing and recovery reach the reader, and the daily heartbeat arrives. For CI, use a separate user with write-only access to `lucidity-ci`, a distinct `NTFY_CI_TOKEN` GitHub secret and a read-only subscription. An external monitor or a person must detect missed heartbeats when this host is down.
 
 `extended_monitoring` enables Grafana, Loki and Alloy. First provision stable `grafana_secret_key` and `grafana_admin_password` fields in the monitoring secret. `openbao` enables a local Unix-socket service and requires its own initialization, unsealing, access policy and recovery drill. Keep these options disabled until resource use and persistence have been qualified. AWS Secrets Manager remains the runtime source for this deployment.
+
+### Private Matrix alerts
+
+**Dale checks the Alerts room daily.** Expect a heartbeat roughly every 24 hours. If it is overdue beyond a few minutes of grouping delay, resolves, or the room is unavailable, check ntfy and investigate the host and notification services through the private administration path. A heartbeat confirms delivery only. Both channels run on Lucidity, so a host outage can silence both. This daily check is the independent safeguard.
+
+For a fresh host, set `matrix_alerts_enabled` to false in the production inventory until enrollment is complete. Use a private, non-federated, invite-only, unencrypted **Alerts** room with only `@dale:heartlandta.org` and the non-admin sender `@lucidity-alerts:heartlandta.org` joined. Give the sender permission to post ordinary messages only. Keep registration closed. The relay checks the identity, membership and room settings before each notice. It sends only fixed alert names and statuses or a daily heartbeat. Inspect details privately in Alertmanager.
+
+Before promoting `matrix_alerts_enabled = true`, provision the sender's dedicated device token and the room ID in the two fields above. Missing fields can block the shared credentials service at boot. Preserve other required fields. Alertmanager authenticates to the relay with a separate, ephemeral local key. Only the relay receives the Matrix credentials. It connects directly to Continuwuity on loopback. The ntfy webhook remains in the same receiver.
+
+After an approved deployment or rotation, check the units and send a synthetic alert from the host. This reaches both channels. Allow several minutes for grouping, expiry and recovery.
+
+```sh
+systemctl is-active lucidity-matrix-alerts alertmanager alertmanager-ntfy
+end=$(date -u -d '+2 minutes' +%FT%TZ)
+curl --fail --silent --show-error --noproxy '*' -H 'Content-Type: application/json' \
+  --data "[{\"labels\":{\"alertname\":\"TestAlert\"},\"endsAt\":\"$end\"}]" \
+  http://127.0.0.1:9093/api/v2/alerts
+```
+
+Confirm firing and resolved `TestAlert` notices in both channels and the next scheduled heartbeat. For failures check `journalctl -u lucidity-matrix-alerts`, the sender's session and the room settings privately. Keep tokens and room identifiers out of logs and tickets. To rotate credentials, issue a replacement sender session, update only `alerts_access_token` through the approved secret process, refresh runtime credentials during maintenance as described above, repeat the test, then revoke the previous session. Revoke a compromised session immediately.

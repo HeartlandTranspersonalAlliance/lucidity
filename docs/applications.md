@@ -29,6 +29,7 @@ Prepare these AWS Secrets Manager JSON fields under `lucidity/production/`. Foll
 | `cloudflare` | `dns_api_token` | Production ACME |
 | `openpost` | `jwt_secret`, `encryption_key` | OpenPost enabled |
 | `matrix` | `registration_token` | Temporary Matrix enrollment |
+| `matrix` | `alerts_access_token`, `alerts_room_id` | [Private Matrix alerts](operations.md#private-matrix-alerts) enabled in production |
 | `ooye` | `registration` | Bridge enabled |
 
 The local VM generates a disposable TLS keypair with a certificate at `/run/lucidity-tls/cert.pem`. It uses synthetic keys only. On the VM run `lucidity-app-health` to verify the TLS endpoints, service status, OpenPost database readiness and Matrix versions. For a host-side smoke check use `curl -fk --resolve test-apps.heartlandta.org:8443:127.0.0.1 https://test-apps.heartlandta.org:8443/` against the disposable VM. Production checks verify the CA chain.
@@ -46,7 +47,9 @@ Use `lucidity backup run` before image changes. The backup stops the service bef
 
 ## Matrix and OOYE
 
-Preserve the production server name `heartlandta.org` permanently and restore existing signing keys and database together. Verify both Matrix discovery documents on the apex site, the client versions endpoint and cross-server federation on 443. For a new server only, promote `matrix_bootstrap = true` with the private registration token in place. The Matrix host then accepts direct mesh requests only. Register the first administrator with a Matrix client supporting token registration. Immediately promote `matrix_bootstrap = false`, retire the token and verify registration is closed.
+Preserve the production server name `heartlandta.org` permanently and restore existing signing keys and database together. Verify both Matrix discovery documents on the apex site, the client versions endpoint and cross-server federation on 443.
+
+For a fresh private installation of Continuwuity v26.7.3, keep ingress closed and leave `matrix_bootstrap = false`. The [first-run service](https://github.com/continuwuity/continuwuity/blob/v26.7.3/src/service/firstrun/mod.rs) requires its own [first-account token](https://github.com/continuwuity/continuwuity/blob/v26.7.3/src/service/registration_tokens/mod.rs) and ignores configured file tokens until the first account exists. Handle the startup token privately on the host. Never copy the startup banner into tickets, command parameters or CI. Verify the first account belongs to the local admins room, retire the setup session and confirm that unauthenticated registration returns HTTP 403 with `M_FORBIDDEN`. Repeat the registration check after restart. Set up [private alerts](operations.md#private-matrix-alerts) only after the human administrator exists. Preserve the sender fields during any subsequent temporary registration window.
 
 The optional native OOYE service starts only after `ooye_enabled` is true. Use the pinned upstream OOYE setup to prepare a private registration. A file called `registration.yaml` is **JSON** at this revision. Store the full JSON document as a string in the `registration` field. Configure the following values.
 

@@ -18,7 +18,15 @@
   };
   files = "/var/lib/lucidity-metrics";
   extended = cfg.deployment.extended_monitoring or false;
+  matrixAlerts = prod && (cfg.deployment.matrix_alerts_enabled or false);
+  matrixSecret = key:
+    lib.mkIf matrixAlerts {
+      secretId = "lucidity/production/matrix";
+      inherit key;
+    };
 in {
+  lucidity.appSecrets.matrix-alerts-token = matrixSecret "alerts_access_token";
+  lucidity.appSecrets.matrix-alerts-room = matrixSecret "alerts_room_id";
   lucidity.appSecrets.alertmanager-ntfy = {
     secretId = "lucidity/${cfg.environment}/monitoring";
     key = "ntfy_alertmanager_token";
@@ -108,12 +116,21 @@ in {
         receivers = [
           {
             name = "ntfy";
-            webhook_configs = [
-              {
-                url = "http://127.0.0.1:8000/hook";
+            webhook_configs =
+              [
+                {
+                  url = "http://127.0.0.1:8000/hook";
+                  send_resolved = true;
+                }
+              ]
+              ++ lib.optional matrixAlerts {
+                url = "http://127.0.0.1:9386/hook";
                 send_resolved = true;
-              }
-            ];
+                http_config = {
+                  follow_redirects = false;
+                  authorization.credentials_file = "/run/lucidity-matrix-hook/key";
+                };
+              };
           }
         ];
       };
@@ -159,6 +176,54 @@ in {
   systemd.services.alertmanager-ntfy = {
     requires = ["lucidity-secrets.service"];
     after = ["lucidity-secrets.service" "ntfy-sh.service"];
+  };
+  # Alertmanager only receives an ephemeral webhook key, never a Matrix token.
+  users.groups.lucidity-matrix-hook = lib.mkIf matrixAlerts {};
+  systemd.services.lucidity-matrix-hook = lib.mkIf matrixAlerts {
+    serviceConfig = {
+      Type = "oneshot";
+      RemainAfterExit = true;
+      Group = "lucidity-matrix-hook";
+      RuntimeDirectory = "lucidity-matrix-hook";
+      RuntimeDirectoryMode = "0750";
+      UMask = "0027";
+    };
+    script = ''
+      ${pkgs.openssl}/bin/openssl rand -hex 32 > /run/lucidity-matrix-hook/key
+      ${pkgs.coreutils}/bin/chmod 0440 /run/lucidity-matrix-hook/key
+    '';
+  };
+  systemd.services.alertmanager = lib.mkIf matrixAlerts {
+    wants = ["lucidity-matrix-hook.service"];
+    after = ["lucidity-matrix-hook.service"];
+    serviceConfig.SupplementaryGroups = ["lucidity-matrix-hook"];
+  };
+  systemd.services.lucidity-matrix-alerts = lib.mkIf matrixAlerts {
+    description = "Forward sanitized alerts to the private Matrix room";
+    wantedBy = ["multi-user.target"];
+    requires = ["lucidity-secrets.service" "lucidity-matrix-hook.service"];
+    after = ["lucidity-secrets.service" "lucidity-matrix-hook.service" "continuwuity.service"];
+    partOf = ["lucidity-matrix-hook.service"];
+    serviceConfig = {
+      DynamicUser = true;
+      LoadCredential = [
+        "token:/run/lucidity/secrets/matrix-alerts-token"
+        "room:/run/lucidity/secrets/matrix-alerts-room"
+        "hook:/run/lucidity-matrix-hook/key"
+      ];
+      ExecStart = "${pkgs.python3}/bin/python3 -I -B ${../../scripts/matrix_alerts.py}";
+      Restart = "on-failure";
+      RestartSec = "10s";
+      NoNewPrivileges = true;
+      ProtectSystem = "strict";
+      ProtectHome = true;
+      PrivateDevices = true;
+      PrivateTmp = true;
+      RestrictAddressFamilies = ["AF_INET"];
+      IPAddressDeny = "any";
+      IPAddressAllow = "127.0.0.1/32";
+      LimitCORE = 0;
+    };
   };
   systemd.services.lucidity-collect = {
     path = [pkgs.coreutils pkgs.jq];
