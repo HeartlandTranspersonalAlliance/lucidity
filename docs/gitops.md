@@ -9,7 +9,7 @@ Production runs one NixOS system named `lucidity`. A push to `main` creates a ca
 
    | GitHub variable | Source |
    | --- | --- |
-   | `LUCIDITY_QUALIFIED_REVISION` | [Approved VM report commit](operations.md#qualify-a-release-locally) |
+   | `LUCIDITY_QUALIFIED_REVISION` | Leave unset for the initial host profile. A changed profile requires the [approved soak commit](operations.md#qualifying-changes-in-capacity-or-services). |
    | `AWS_RELEASE_ROLE_ARN` | `github_release_role_arn` |
    | `LUCIDITY_RELEASE_BUCKET` | `release_bucket` |
    | `LUCIDITY_RELEASE_KEY` | `release_key_arn` |
@@ -23,7 +23,7 @@ First boot requires outbound access to SSM, KMS, S3, GitHub, the Nix caches, the
 
 ## Promote a validated release
 
-Use a successful **push** run of `validate.yml` on `main`. The `lucidity-release` artifact must contain `release.json` with the Git revision, exact Nix store path and digest-pinned image map. Run these commands from the project checkout with the GitHub CLI authenticated.
+Select a revision with a pinned regional AMI and an explicit boolean `ami.efi`. Its firmware mode must match the selected main checkout. Use a successful **push** run of `validate.yml` on `main`. The `lucidity-release` artifact must contain `release.json` with the Git revision, exact Nix store path and digest-pinned image map. Run these commands from the project checkout with the GitHub CLI authenticated.
 
 ```console
 gh run list --workflow validate.yml --branch main --event push --status success

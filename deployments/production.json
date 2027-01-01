@@ -6,7 +6,8 @@
     "key": "lucidity/production/nixos.tfstate"
   },
   "ami": {
-    "id": null,
+    "id": "ami-0b00e929f7b527af9",
+    "efi": false,
     "owner": "535002876703",
     "architecture": "x86_64",
     "epoch": 1

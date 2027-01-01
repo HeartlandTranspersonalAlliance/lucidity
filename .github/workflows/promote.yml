@@ -74,7 +74,7 @@ jobs:
         env:
           REVISION: ${{ needs.inspect.outputs.revision }}
         run: git merge-base --is-ancestor "$REVISION" "$GITHUB_SHA"
-      - name: Check approved VM load test
+      - name: Check AMI firmware and capacity policy
         env:
           REVISION: ${{ needs.inspect.outputs.revision }}
           LUCIDITY_QUALIFIED_REVISION: ${{ vars.LUCIDITY_QUALIFIED_REVISION }}

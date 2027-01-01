@@ -64,6 +64,19 @@ provisioning pin before [vendor deprecation](https://github.com/DeterminateSyste
 Changing this pin leaves the running instance intact. Compare `boot_ami` to the
 recorded launch ID. Keep the boot mode compatible with the running hardware.
 
+### Initial Ohio candidate
+
+[Determinate's x86_64 US commercial publish job](https://github.com/DeterminateSystems/nixos-amis/actions/runs/51452814738/job/158998272598)
+registered and made `ami-0b00e929f7b527af9` public in `us-east-2` on 2026-12-23.
+The source label is `determinate/nixos/epoch-1/27.05.20261216.23bf328-x86_64-linux.51452814738-1`.
+The publisher scheduled deprecation for 2027-03-23 at 22:38 UTC.
+The [image builder](https://github.com/NixOS/nixpkgs/blob/23bf3288d87fd6d46b0f2ef6e7050b770839f5d6/nixos/maintainers/scripts/ec2/amazon-image.nix)
+uses [the x86_64 BIOS default](https://github.com/NixOS/nixpkgs/blob/23bf3288d87fd6d46b0f2ef6e7050b770839f5d6/nixos/modules/virtualisation/amazon-options.nix).
+Confirm the exact ID, current availability and firmware using the authenticated
+EC2 lookup before provisioning. A vendor log alone cannot establish current
+availability. The `refresh.yml` workflow needs the repository variable
+`AWS_INFRA_PLAN_ROLE_ARN` from the foundation output and a matching OIDC trust.
+
 ## Foundation and identity
 
 Set `AWS_STATE_BUCKET_NAME`, `EXISTING_GITHUB_OIDC_PROVIDER_ARN` and
@@ -83,11 +96,12 @@ optional first-party registries require the corresponding operator role.
 When updating foundation resources on a running host, plan its current stage.
 Returning to foundation would remove compute and is blocked.
 
-For compute and edge applies, set `LUCIDITY_QUALIFIED_REVISION` in the protected
-`production` environment to the approved VM soak commit's full 40-character
-Git SHA. For direct operator applies, export the same value in the operator's
-shell. Follow [the qualification procedure](../docs/operations.md) before
-approving a new revision.
+The original [launch profile](../docs/operations.md#advisory-launch-test)
+permits compute, edge and signing with no `LUCIDITY_QUALIFIED_REVISION`.
+Keep the protected production environment and an independent reviewer. For
+a different profile, set the variable to the full commit ID of the approved
+72-hour soak in the protected environment or the local operator shell.
+Once set, ancestry and capacity checks apply to every candidate.
 
 Set the same three identifiers in GitHub Actions repository variables. Map
 outputs as follows.

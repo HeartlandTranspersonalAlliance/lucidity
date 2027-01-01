@@ -35,10 +35,12 @@ lucidity vm start
 
 ```sh
 bash scripts/soak.sh smoke
+lucidity vm load
+lucidity matrix check
 lucidity vm soak
 ```
 
-The short smoke test exercises the real pinned images. A reviewed 72-hour local VM report is required for launch and capacity changes. See [qualification and operations](docs/operations.md). No command above applies infrastructure.
+The smoke test exercises the real pinned images. The five-minute load test is advisory for the initial `t3a.medium` deployment. A change to capacity or the workload set requires a reviewed 72-hour VM report. The [Matrix check](docs/guides/matrix-discovery.md) verifies both public discovery responses and the apex site. See [qualification and operations](docs/operations.md). No command above applies infrastructure.
 
 ## Release path
 
@@ -51,7 +53,7 @@ The short smoke test exercises the real pinned images. A reviewed 72-hour local 
 
 Start with [operations and qualification](docs/operations.md). Follow the [infrastructure runbook](tofu/README.md) for state, OIDC and the foundation, then the [GitOps runbook](docs/gitops.md) for protected releases and bootstrap. Use [application enrollment](docs/applications.md) before turning on public access. Rehearse [recovery](docs/recovery.md) before accepting real user data.
 
-The regional AMI ID is intentionally unselected until an operator runs `lucidity infra ami-discover production` with authorized AWS access and reviews the exact publisher, epoch and boot mode. The compute stage rejects an empty pin. AWS resources, GitHub protection rules, credentials, DNS, federation and provider accounts require a separate authorized launch.
+The production inventory pins an [Ohio AMI candidate](tofu/README.md#initial-ohio-candidate). Before provisioning, run `lucidity infra ami-discover production` with authorized AWS access and check the ID, availability, publisher, epoch and boot mode against the saved compute plan. Confirm the production environment protections, credentials, DNS and provider accounts before opening traffic.
 
 ## Repository map
 
