@@ -78,6 +78,7 @@ jobs:
         env:
           REVISION: ${{ needs.inspect.outputs.revision }}
           LUCIDITY_QUALIFIED_REVISION: ${{ vars.LUCIDITY_QUALIFIED_REVISION }}
+          LUCIDITY_OOYE_WAIVER_REVISION: ${{ vars.LUCIDITY_OOYE_WAIVER_REVISION }}
         run: bash scripts/qualified.sh "$REVISION"
       - name: Assume the signing role
         uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
