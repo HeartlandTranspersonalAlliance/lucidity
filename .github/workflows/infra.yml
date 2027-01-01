@@ -89,4 +89,5 @@ jobs:
       - env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           LUCIDITY_QUALIFIED_REVISION: ${{ vars.LUCIDITY_QUALIFIED_REVISION }}
+          LUCIDITY_OOYE_WAIVER_REVISION: ${{ vars.LUCIDITY_OOYE_WAIVER_REVISION }}
         run: nix run .#lucidity -- infra apply production "$STAGE"
