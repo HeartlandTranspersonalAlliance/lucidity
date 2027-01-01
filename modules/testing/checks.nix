@@ -27,6 +27,12 @@ in {
       assert !(test.systemd.services ? lucidity-gitops);
       assert !(test.systemd.services ? lucidity-matrix-alerts) && !(test.lucidity.appSecrets ? matrix-alerts-token);
       assert (production.systemd.services ? lucidity-matrix-alerts) == matrixEnabled;
+      assert !matrixEnabled
+      || (let
+        relay = production.systemd.services.lucidity-matrix-alerts.serviceConfig;
+        matrixNetwork = production.virtualisation.quadlet.networks.continuwuity.networkConfig;
+      in
+        relay.IPAddressDeny == "any" && relay.IPAddressAllow == ["127.0.0.1/32"] ++ matrixNetwork.subnets);
       assert (production.lucidity.appSecrets ? matrix-alerts-room) == matrixEnabled;
       assert hooks test
       == [
