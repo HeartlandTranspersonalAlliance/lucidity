@@ -7,7 +7,7 @@ approval=$2/matrix-recovery-approved
 envfile=$3/lucidity-matrix-v22/recovery.env
 mode=${4:-prepare}
 [[ $mode == fingerprint || $mode == prepare ]] || exit 2
-admin='@emergency-admin:heartlandta.org'
+admin='@it-admin:heartlandta.org'
 subject='1475999a-5ce3-44c8-af13-6953bf8d0ec6'
 
 # A pre-enrollment copy can have the same database UUID. Bind approval to

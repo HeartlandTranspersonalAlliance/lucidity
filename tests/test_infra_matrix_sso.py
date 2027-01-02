@@ -63,6 +63,27 @@ class MatrixImport(unittest.TestCase):
         self.plan["resource_changes"].append({"address": "other", "change": {"actions": ["create"]}})
         self.check()
 
+    def test_staged_tag_and_import_defaults_only(self):
+        tags = {"Environment": "production", "Project": "lucidity"}
+        before = dict(self.secret["after"], tags_all=tags, kms_key_id="unchanged",
+                      recovery_window_in_days=None, force_overwrite_replica_secret=None)
+        after = dict(before, tags_all=dict(tags, ManagedBy="OpenTofu"),
+                     recovery_window_in_days=30, force_overwrite_replica_secret=False)
+        self.secret.update(actions=["update"], before=before, after=after, after_unknown={})
+        self.check([{"address": SECRET, "actions": ["import", "update"]},
+                    {"address": HOST, "actions": ["update"]}])
+        for field, value in (("kms_key_id", "different"), ("tags_all", dict(tags, ManagedBy="other")),
+                             ("description", "changed"), ("recovery_window_in_days", 7),
+                             ("force_overwrite_replica_secret", True)):
+            self.secret["after"] = dict(after, **{field: value})
+            self.check()
+        self.secret["after"] = after
+        self.secret["after_unknown"] = {"policy": True}
+        self.check()
+        self.secret["after_unknown"] = {}
+        self.secret["actions"] = ["delete", "create"]
+        self.check()
+
     def test_unrelated_non_import_summaries_keep_actions(self):
         self.plan["resource_changes"] = [{"address": "other", "change": {"actions": ["delete", "create"]}}]
         self.check([{"address": "other", "actions": ["delete", "create"]}])
