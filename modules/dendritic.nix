@@ -25,7 +25,7 @@
     nixpkgs.url = "https://flakehub.com/f/DeterminateSystems/nixpkgs-weekly/0";
 
     ooye = {
-      url = "git+https://gitdab.com/cadence/out-of-your-element.git?rev=b5768697644ef64717641693e20fc730604fa7b6";
+      url = "git+https://gitdab.com/cadence/out-of-your-element.git?rev=b2b2c84a58d9a2ad3bb670c12ed2c08c797b0ef6";
       flake = false;
     };
 

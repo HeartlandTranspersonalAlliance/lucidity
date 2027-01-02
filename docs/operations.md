@@ -32,6 +32,14 @@ Review the evidence with a second operator. Rehearse representative publishing, 
 
 For changes to this profile, run `lucidity vm soak`. After acceptance, set protected GitHub **production** environment variable `LUCIDITY_QUALIFIED_REVISION` to the full Git commit ID in that report. This is an operator attestation. GitHub verifies ancestry and compares the instance type, disk sizes, workload keys and optional services before signing or applying compute or edge. An inventory change within that profile still needs smoke tests and review. Use the same value for approved local infrastructure applies. A rollback older than the attestation needs review of the earlier qualification evidence. Never use the smoke test as qualification.
 
+### Single-commit OOYE exception
+
+An independent reviewer may approve skipping the 72-hour run for one exact commit that enables only OOYE on the initial, unqualified host profile. The candidate must use a `t3a.medium`, 40 GiB root and 60 GiB data disks, exactly the OpenPost and Continuwuity workload keys, an empty `ecr_apps` object, and no extended monitoring or OpenBao. Normal firmware checks, validation, smoke tests, maintenance approval when required and production review still apply.
+
+1. Review the candidate and record the reason for accepting the untested load. Use the full 40-character commit ID from the successful validation push to `main`.
+2. Leave `LUCIDITY_QUALIFIED_REVISION` unset and set `LUCIDITY_OOYE_WAIVER_REVISION` in the protected GitHub **production** environment to that exact ID. Promotion checks the candidate commit. Compute and edge applies check the workflow checkout commit. For an approved local apply, pass the same variable only to that invocation.
+3. Verify that the job log reports `72-hour soak SKIPPED` for the reviewed commit. Remove the waiver after the approved operations and before any rollback. It establishes no qualification baseline. It cannot cover a descendant, even one with identical capacity. Complete and review the full run before setting `LUCIDITY_QUALIFIED_REVISION`.
+
 ## Prepare production
 
 Follow [the foundation steps](../tofu/README.md) and [release trust setup](gitops.md). Confirm the actual regional AMI and record its firmware mode before building the first production candidate. Require independent approval and restricted main-branch access to the GitHub production environment. Check the GitHub OIDC subject, permissions and cache signatures. Keep both deployment and backup buckets private.
@@ -48,7 +56,7 @@ Provision the empty secret containers in AWS Secrets Manager using the approved 
 | `openpost` | `jwt_secret`, `encryption_key` | Independent, stable keys for the fresh installation |
 | `matrix` | `registration_token` | Only for temporary private registration |
 | `matrix` | `alerts_access_token`, `alerts_room_id` | Required before enabling production Matrix alerts |
-| `ooye` | `registration` | Only after Matrix and Discord enrollment |
+| `ooye` | `registration`, `policy` | Stage both before appservice registration and the first enabled release |
 
 The resolver creates private files in `/run/lucidity/secrets`. Services receive systemd credentials or individual read-only mounts. The publisher token provisions a write-only ntfy user for `lucidity-alerts`. Use [application enrollment](applications.md) for the detailed field contracts.
 

@@ -17,6 +17,28 @@ PROVIDER_TOKEN = Path("/run/lucidity-provider/token")
 TEST_KEYS = Path("/var/lib/lucidity/test-keys")
 
 
+def test_bridge_registration():
+    """Private, non-production appservice registration for the offline VM."""
+    server = "test.heartlandta.org"
+    return json.dumps({
+        "id": "ooye", "sender_localpart": "_ooye_bot",
+        "as_token": secrets.token_hex(32), "hs_token": secrets.token_hex(32),
+        "receive_ephemeral": True, "rate_limited": False, "protocols": ["discord"],
+        "url": "http://10.89.2.1:6693", "socket": 6693,
+        "namespaces": {key: [{"exclusive": True, "regex": f"^{prefix}_ooye_.*:{re.escape(server)}$"}]
+                       for key, prefix in [("users", "@"), ("aliases", "#")]},
+        "ooye": {
+            "server_name": server, "namespace_prefix": "_ooye_",
+            "bridge_origin": "https://test-bridge.heartlandta.org",
+            "server_origin": "http://127.0.0.1:8008",
+            "discord_token": "MTIzNDU2Nzg5MDEyMzQ1Njc4.test.offline",
+            "discord_client_secret": secrets.token_hex(32), "web_password": secrets.token_hex(32),
+            "invite": [], "max_file_size": 5000000, "receive_presences": False,
+            "content_length_workaround": False, "include_user_id_in_mxid": False,
+        },
+    })
+
+
 def write_one(directory, name, spec, value):
     if not value or value.startswith("{{resolve:"):
         raise ValueError("unresolved credential")
@@ -62,7 +84,15 @@ def main():
             keydir.mkdir(mode=0o700, exist_ok=True)
             path = keydir / name
             if not path.exists():
-                path.write_text("tk_" + secrets.token_hex(15)[:29] if name == "alertmanager-ntfy" else secrets.token_hex(32))
+                if name == "ooye-registration":
+                    path.write_text(test_bridge_registration())
+                elif name == "ooye-policy":
+                    path.write_text(json.dumps({
+                        "guild_id": "100000000000000001", "space_id": "!space:test.heartlandta.org",
+                        "channels": {}, "rooms": {},
+                    }))
+                else:
+                    path.write_text("tk_" + secrets.token_hex(15)[:29] if name == "alertmanager-ntfy" else secrets.token_hex(32))
             write_one(root, name, spec, path.read_text())
             continue
         reference = "{{resolve:secretsmanager:" + spec["secretId"] + ":SecretString:" + spec["key"] + "}}"

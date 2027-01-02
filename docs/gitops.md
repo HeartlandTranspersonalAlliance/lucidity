@@ -9,7 +9,8 @@ Production runs one NixOS system named `lucidity`. A push to `main` creates a ca
 
    | GitHub variable | Source |
    | --- | --- |
-   | `LUCIDITY_QUALIFIED_REVISION` | Leave unset for the initial host profile. A changed profile requires the [approved soak commit](operations.md#qualifying-changes-in-capacity-or-services). |
+   | `LUCIDITY_QUALIFIED_REVISION` | Set only after reviewing a [completed 72-hour run](operations.md#qualifying-changes-in-capacity-or-services). Leave unset for the initial host profile and during an OOYE waiver. |
+   | `LUCIDITY_OOYE_WAIVER_REVISION` | Leave unset normally. For an [approved OOYE-only exception](operations.md#single-commit-ooye-exception), use the full candidate commit ID and remove it after the approved operations. |
    | `AWS_RELEASE_ROLE_ARN` | `github_release_role_arn` |
    | `LUCIDITY_RELEASE_BUCKET` | `release_bucket` |
    | `LUCIDITY_RELEASE_KEY` | `release_key_arn` |

@@ -30,7 +30,7 @@ Prepare these AWS Secrets Manager JSON fields under `lucidity/production/`. Foll
 | `openpost` | `jwt_secret`, `encryption_key` | OpenPost enabled |
 | `matrix` | `registration_token` | Temporary Matrix enrollment |
 | `matrix` | `alerts_access_token`, `alerts_room_id` | [Private Matrix alerts](operations.md#private-matrix-alerts) enabled in production |
-| `ooye` | `registration` | Bridge enabled |
+| `ooye` | `registration`, `policy` | Bridge enabled, both JSON documents encoded as strings |
 
 The local VM generates a disposable TLS keypair with a certificate at `/run/lucidity-tls/cert.pem`. It uses synthetic keys only. On the VM run `lucidity-app-health` to verify the TLS endpoints, service status, OpenPost database readiness and Matrix versions. For a host-side smoke check use `curl -fk --resolve test-apps.heartlandta.org:8443:127.0.0.1 https://test-apps.heartlandta.org:8443/` against the disposable VM. Production checks verify the CA chain.
 
@@ -69,7 +69,7 @@ Production mounts `/srv/lucidity/continuwuity-v22` at `/var/lib/continuwuity`. F
 
 For a fresh private installation of Continuwuity v26.7.3, keep ingress closed and leave `matrix_bootstrap = false`. The [first-run service](https://github.com/continuwuity/continuwuity/blob/v26.7.3/src/service/firstrun/mod.rs) requires its own [first-account token](https://github.com/continuwuity/continuwuity/blob/v26.7.3/src/service/registration_tokens/mod.rs) and ignores configured file tokens until the first account exists. Handle the startup token privately on the host. Never copy the startup banner into tickets, command parameters or CI. Verify the first account belongs to the local admins room, retire the setup session and confirm that unauthenticated registration returns HTTP 403 with `M_FORBIDDEN`. Repeat the registration check after restart. Set up [private alerts](operations.md#private-matrix-alerts) only after the human administrator exists. Preserve the sender fields during any subsequent temporary registration window.
 
-The optional native OOYE service starts only after `ooye_enabled` is true. Use the pinned upstream OOYE setup to prepare a private registration. A file called `registration.yaml` is **JSON** at this revision. Store the full JSON document as a string in the `registration` field. Configure the following values.
+The optional native OOYE service starts only after `ooye_enabled` is true. The [3.8.3 package](../nix/pkgs/ooye.nix) migrates its database before loading dispatchers. It verifies the bot identity and appservice sender on startup. A file called `registration.yaml` is **JSON** at this revision. Store the full JSON document as a string in the `registration` field of the dedicated secret. Use fresh independent credentials, the `ooye` ID, sender `_ooye_bot`, exclusive anchored local `_ooye_` user and alias namespaces, ephemeral events, an empty invitation list, a 5,000,000-byte file limit and the following values.
 
 | Field | Production value |
 | --- | --- |
@@ -79,7 +79,13 @@ The optional native OOYE service starts only after `ooye_enabled` is true. Use t
 | `url` | `http://10.89.2.1:6693` |
 | `socket` | `6693` as a number |
 
-Use Continuwuity's private administrator room and `!admin appservices register` to register the Matrix appservice fields with identical namespace, ID, tokens and callback URL. Omit the OOYE-specific section containing Discord credentials. Verify `!admin appservices list`. Enable the service only with the authorized Discord bot and bridge scope. Nginx blocks the Matrix appservice paths. Only the Continuwuity bridge can reach the raw port from a container. Check a message, edit, reaction and attachment in both directions. Preserve `/srv/lucidity/ooye/ooye.db`. The registration file is a link to a temporary private runtime copy.
+Before starting OOYE, take a verified backup. Rehearse against an isolated copy. Check the existing appservice IDs and reserved users. Use a host-local, one-shot Continuwuity maintenance process with the normal instance stopped. Pass the Matrix fields through a private tmpfs configuration with command output and container logging disabled. Keep Discord credentials, web settings and pairing policy out of the appservice registration. Verify sender identity and signing keys after restart. Never paste a registration into chat. The sender has no interactive password.
+
+Store the separate `policy` field as a JSON string in the same secret. Include the exact `guild_id`, Matrix `space_id` and two objects keyed by Discord channel ID. The `rooms` object identifies one Matrix room per channel. The `channels` object specifies `private_test`, `read_only` (Discord to Matrix only) or `chat`. Use empty objects to disable delivery. A private test must be the only pair. Keep all IDs out of the public repository. After a change, verify the current secret version, refresh the service credentials in a controlled maintenance window and check the observed policy without logging identifiers.
+
+Use owner-only installation and manual links. Set `receive_presences` to false and enable the Server Members and Message Content intents. From the private management site use **Set up self-service**. Check the guild and zero server-wide permissions. Use the same browser for the Discord manager login and the Matrix owner's one-time sign-in link. The owner must invite the bot directly to each approved space and unencrypted room and grant it power level 100 in those targets. Link the space first. Linking limits history to joined members, prohibits guest access and restricts invitations. Keep automatic room creation, thread bridging, message history import and mass mentions disabled. The overlay rejects unexpected guilds, channels and room pairs. Never invite the bot to staff, internal, alert or administration rooms.
+
+Start with an invite-only room and a locked text channel. Deny View Channel to everyone and grant the bot access explicitly. Discord administrators retain access. Test a synthetic message, edit, reaction and small attachment both ways. Verify the separate rooms remain untouched. Review the audience and community notice before replacing the test policy. Keep the management UI on the mesh. The public appservice paths stay blocked. Only the Continuwuity container network can reach the raw callback port. Off-mesh media retrieval needs separate review. Back up `/srv/lucidity/ooye/ooye.db`. The registration symlink resolves only at runtime.
 
 ## Add an application
 

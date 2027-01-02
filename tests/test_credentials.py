@@ -45,6 +45,30 @@ class CredentialTests(unittest.TestCase):
                 credentials.main()
         self.runner.assert_not_called()
 
+    def test_vm_bridge_registration_is_scoped_and_stable(self):
+        self.meta.write_text(json.dumps({
+            "ooye-" + key: dict(self.spec, secretId="lucidity/test/ooye", key=key)
+            for key in ("registration", "policy")
+        }))
+        credentials.main()
+        policy = self.root / "ooye-policy"
+        self.assertEqual(policy.stat().st_mode & 0o777, 0o400)
+        self.assertEqual(json.loads(policy.read_text())["channels"], {})
+        self.assertEqual(json.loads(policy.read_text())["rooms"], {})
+        path = self.root / "ooye-registration"
+        reg = json.loads(path.read_text())
+        self.assertNotEqual(reg["hs_token"], reg["as_token"])
+        self.assertEqual(reg["sender_localpart"], "_ooye_bot")
+        self.assertEqual(reg["ooye"]["invite"], [])
+        self.assertEqual(reg["ooye"]["server_name"], "test.heartlandta.org")
+        self.assertEqual(reg["ooye"]["bridge_origin"], "https://test-bridge.heartlandta.org")
+        self.assertEqual(reg["namespaces"]["users"], [
+            {"exclusive": True, "regex": r"^@_ooye_.*:test\.heartlandta\.org$"}])
+        credentials.main()
+        self.assertEqual(json.loads(path.read_text()), reg)
+        self.assertEqual(path.stat().st_mode & 0o777, 0o400)
+        self.runner.assert_not_called()
+
     def test_rejects_unresolved_and_malformed_values(self):
         for value in ("", "{{resolve:unresolved}}", "invalid\nNTFY_ENABLE_SIGNUP=true"):
             with self.assertRaises(ValueError):

@@ -305,16 +305,16 @@
     "ooye": {
       "flake": false,
       "locked": {
-        "lastModified": 1780553259,
-        "narHash": "sha256-Wpt+UJvhQyJgNZD6k18HvLMJMQPuRcZEISLIkoIVZms=",
+        "lastModified": 1795838171,
+        "narHash": "sha256-qqhkujKFLL/7PsN7ICrrv08zXvVkkWTBYzfutIaqTLs=",
         "ref": "refs/heads/main",
-        "rev": "b5768697644ef64717641693e20fc730604fa7b6",
-        "revCount": 956,
+        "rev": "b2b2c84a58d9a2ad3bb670c12ed2c08c797b0ef6",
+        "revCount": 1092,
         "type": "git",
         "url": "https://gitdab.com/cadence/out-of-your-element.git"
       },
       "original": {
-        "rev": "b5768697644ef64717641693e20fc730604fa7b6",
+        "rev": "b2b2c84a58d9a2ad3bb670c12ed2c08c797b0ef6",
         "type": "git",
         "url": "https://gitdab.com/cadence/out-of-your-element.git"
       }

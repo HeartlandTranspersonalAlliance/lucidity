@@ -101,17 +101,28 @@ in {
 
     ooye = {
       kind = "native";
+      # Public media delivery and admin routes require separate edge review.
+      meshOnly = true;
       hostname = dns.bridge;
       port = 6693;
       healthPath = "/static/htmx.js";
       maxUpload = "5M";
-      command = lib.getExe pkgs.ooye;
+      command = lib.getExe (pkgs.writeShellApplication {
+        name = "lucidity-ooye";
+        text = ''
+          # Keep private room IDs out of the public source, store and unit.
+          policy=$(<"$CREDENTIALS_DIRECTORY/policy")
+          export LUCIDITY_OOYE_POLICY="$policy"
+          exec ${lib.getExe pkgs.ooye}
+        '';
+      });
       requires = ["continuwuity.service"];
       statePath = "/srv/lucidity/ooye";
       secretFiles.registration = secret "ooye" "registration";
+      secretFiles.policy = secret "ooye" "policy";
       environment = {
         NODE_ENV = "production";
-        NODE_OPTIONS = "--require=${sharpGuard}";
+        NODE_OPTIONS = "--require=${sharpGuard}" + lib.optionalString (environment == "test") " --require=${../../../tests/ooye-offline.cjs}";
       };
     };
 

@@ -32,7 +32,7 @@
   ],
   "openpost_public": false,
   "matrix_bootstrap": false,
-  "ooye_enabled": false,
+  "ooye_enabled": true,
   "extended_monitoring": false,
   "openbao": false,
   "workloads": {
