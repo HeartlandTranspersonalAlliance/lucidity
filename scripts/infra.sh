@@ -54,6 +54,10 @@ prepare() {
         cp tofu/state.lock.hcl "$dir/.terraform.lock.hcl"
     else
         cp tofu/.terraform.lock.hcl "$dir/"
+        # Declarative imports must be in the root module.
+        if jq -e '.module.deployment.runtime_secrets | index("lucidity/production/matrix-sso") != null' "$dir/config.tf.json" >/dev/null; then
+            cp tofu/matrix-sso.tf "$dir/"
+        fi
     fi
     cp scripts/gitops.py "$dir/bootstrap.py"
 }
@@ -111,13 +115,12 @@ cd "$plan_dir"
 # Deny all replacements, including replacement of a retained disk or instance.
 summary() {
     tofu -chdir="$dir" show -json "$plan_dir/plan.tfplan" |
-        jq -e --arg revision "$revision" --arg stage "$stage" --arg bucket "$AWS_STATE_BUCKET_NAME" '
+        jq -e -L "$root/scripts" --arg revision "$revision" --arg stage "$stage" --arg bucket "$AWS_STATE_BUCKET_NAME" '
+          include "infra-matrix-sso";
           if .variables.stage.value != $stage or .variables.state_bucket.value != $bucket
           then error("environment or stage mismatch") else . end |
-          {revision:$revision,stage:$stage,changes:[
-              .resource_changes[]? | select(.change.actions != ["no-op"]) |
-              {address, actions:.change.actions}
-          ]} |
+          matrix_sso_import |
+          {revision:$revision,stage:$stage,changes:visible_changes} |
           if any(.changes[]; (.actions|index("delete")) != null and
                 ($stage != "quarantine" or .actions != ["delete"] or
                  (.address | test("^module[.]deployment[.](cloudflare_dns_record[.]origin|aws_vpc_security_group_ingress_rule[.](mesh|https))\\[") | not)))

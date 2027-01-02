@@ -1,9 +1,9 @@
-# Local review only. Resolve the four environment references at run time.
+# Resolve the four environment references at run time.
 issuer: https://matrix.heartlandta.org/_auth
 storage:
   type: sqlite3
   config:
-    file: /var/lib/hta-dex/identity.db
+    file: /srv/lucidity/matrix-sso/identity.db
 web:
   http: 127.0.0.1:5556
   headers:
@@ -45,8 +45,8 @@ connectors:
 # Only individually provisioned recovery accounts. These grant no Matrix role.
 enablePasswordDB: true
 staticPasswords:
-  - email: recovery-01@example.invalid
-    username: recovery-01
+  - email: emergency-admin@heartlandta.org
+    username: emergency-admin
     emailVerified: false
-    userID: "00000000-0000-4000-8000-000000000001"
+    userID: "1475999a-5ce3-44c8-af13-6953bf8d0ec6"
     hashFromEnv: MATRIX_RECOVERY_BCRYPT

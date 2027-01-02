@@ -25,7 +25,7 @@ in {
   environment.systemPackages = [
     (pkgs.writeShellApplication {
       name = "lucidity-app-health";
-      runtimeInputs = [pkgs.systemd pkgs.curl pkgs.jq];
+      runtimeInputs = [pkgs.systemd pkgs.curl pkgs.jq pkgs.gnugrep];
       text = ''
         systemctl is-active --quiet nginx.service
         systemctl is-active --quiet alertmanager.service
@@ -45,6 +45,21 @@ in {
         ''}
         ${lib.optionalString (config.systemd.services ? lucidity-matrix-alerts) ''
           systemctl is-active --quiet lucidity-matrix-alerts.service
+        ''}
+        ${lib.optionalString (config.systemd.services ? lucidity-matrix-sso) ''
+          systemctl is-active --quiet lucidity-matrix-sso.service
+          matrix_host='${apps.continuwuity.hostname}'
+          matrix_get() {
+            curl -qfs --noproxy '*' --connect-timeout 3 --max-time 8 \
+              --resolve "$matrix_host:443:127.0.0.1" "https://$matrix_host/$1"
+          }
+          matrix_get _auth/.well-known/openid-configuration |
+            jq -e --arg issuer "https://$matrix_host/_auth" '.issuer == $issuer' >/dev/null
+          matrix_get _auth/keys | jq -e '.keys | length > 0' >/dev/null
+          if [[ -f /run/lucidity-matrix-v22/public ]]; then
+            matrix_get _continuwuity/account/login |
+              grep -F 'Continue with Google Workspace' >/dev/null
+          fi
         ''}
         ${lib.concatStringsSep "\n" (lib.mapAttrsToList probe apps)}
       '';

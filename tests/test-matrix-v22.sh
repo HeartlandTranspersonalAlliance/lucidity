@@ -65,7 +65,7 @@ check() {
   for _ in {1..30}; do
     status=$(curl -qks --noproxy '*' --max-time 3 \
       --interface "127.0.0.$1" -H 'CF-Connecting-IP: 127.0.0.1' -X "$2" \
-      -o /dev/null -w '%{http_code}' "https://127.0.0.1:18443/_matrix/$3") && break
+      -o /dev/null -w '%{http_code}' "https://127.0.0.1:18443/${5:-_matrix}/$3") && break
     sleep 0.1
   done
   [[ $status == "$4" ]]
@@ -74,6 +74,14 @@ for path in client/versions federation/v1/version key/v2/server; do
   check 1 GET "$path" 204
   check 2 GET "$path" 503
 done
+if grep -q '/_auth/' "$2"; then
+  for path in .well-known/openid-configuration keys; do
+    check 1 GET "$path" 204 _auth
+    check 2 GET "$path" 503 _auth
+    check 1 POST "$path" 503 _auth
+  done
+  check 1 GET auth 503 _auth
+fi
 check 1 POST client/versions 503
 check 1 GET client/v3/sync 503
 touch "$run/lucidity-matrix-v22-probe"

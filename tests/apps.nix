@@ -60,7 +60,9 @@ in
   }
   backup.sources;
   assert !(matrix.environments ? CONTINUWUITY_ALLOW_FEDERATION);
-  assert matrix.environmentFiles == ["/run/lucidity-matrix-v22/federation.env"];
+  assert matrix.environmentFiles
+  == ["/run/lucidity-matrix-v22/federation.env"]
+  ++ lib.optional (deployment.matrix_sso_enabled or false) "/run/lucidity-matrix-v22/recovery.env";
   assert test.lucidity.apps.continuwuity.statePath == "/srv/lucidity/continuwuity";
   assert test.lucidity.apps.continuwuity.environment.CONTINUWUITY_ALLOW_FEDERATION == "true";
   assert lib.all (name: name == deployment.dns.matrix || !(lib.hasInfix "lucidity-matrix-v22" nginx.virtualHosts.${name}.extraConfig)) (lib.attrNames nginx.virtualHosts);
@@ -111,6 +113,10 @@ in
       grep -Fq 'After=nginx.service' generated
       grep -Fq '/srv/lucidity/continuwuity-v22:/var/lib/continuwuity:rw' generated
       grep -Fq -- '--env-file /run/lucidity-matrix-v22/federation.env' generated
+      ${lib.optionalString (deployment.matrix_sso_enabled or false) ''
+        grep -Fq -- '--env-file /run/lucidity-matrix-v22/recovery.env' generated
+        grep -Fq 'bin/lucidity-matrix-recovery' generated
+      ''}
       grep -Fq 'lucidity-secrets.service' generated
       grep -Fq 'Requires=openpost-network.service' generated
       grep -Fq 'Requires=continuwuity-network.service' generated

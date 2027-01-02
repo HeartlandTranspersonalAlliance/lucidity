@@ -57,6 +57,7 @@
   },
   "matrix_bootstrap": false,
   "matrix_alerts_enabled": true,
+  "matrix_sso_enabled": true,
   "ooye_enabled": true,
   "extended_monitoring": false,
   "openbao": false,
