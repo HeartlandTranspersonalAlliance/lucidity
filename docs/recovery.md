@@ -34,6 +34,10 @@ Inspect `/var/lib/lucidity-restore/drill01/srv/lucidity/.backup-stage/`. Compare
 
 ## Matrix schema 22 cutover
 
+Matrix media still lives on the data volume and participates in the local
+backup and restore procedure above. The [R2 readiness guide](matrix-r2.md)
+covers capacity planning and the recovery checks needed before changing this.
+
 Continuwuity [v26.7.3 requires schema 19](https://github.com/continuwuity/continuwuity/blob/v26.7.3/src/service/migrations.rs#L258-L265). [v26.11.1 advances to schema 22](https://github.com/continuwuity/continuwuity/blob/v26.11.1/src/service/migrations.rs#L129-L174) and can continue rewriting events after startup. Keep the legacy directory intact for the old generation. Never point it at the migrated copy.
 
 1. Schedule Matrix downtime. Verify the old digest, the signing identity, a fresh backup and a verified isolated restore. Confirm no pending deployment, no bridge and enough space for the new tree, migration and backup staging. Stop `lucidity-gitops.timer` and `lucidity-backup.timer` before promotion and wait for their services to finish. Keep SSM available and prevent concurrent promotions.

@@ -71,7 +71,7 @@ if [[ $action == check ]]; then
             dir=$dir/modules/deployment
             cp tofu/.terraform.lock.hcl "$dir/"
             cp scripts/gitops.py "$dir/bootstrap.py"
-            cp nix/infra/tests/aws.tftest.hcl "$dir/"
+            cp nix/infra/tests/{aws,matrix-r2}.tftest.hcl "$dir/"
             tofu -chdir="$dir" init -input=false -backend=false -lockfile=readonly
         else
             cp nix/infra/tests/state.tftest.hcl "$dir/"
