@@ -3,7 +3,7 @@
 // Installed as src/lucidity.cjs. Do not depend on user-editable OOYE settings
 // for authorization. A removed channel must stop working even if still linked.
 const {isDeepStrictEqual} = require("node:util")
-const {PermissionFlagsBits: perms} = require("discord-api-types/v10")
+const {PermissionFlagsBits: perms, MessageFlags, MessageReferenceType} = require("discord-api-types/v10")
 let config
 try {
   config = JSON.parse(process.env.LUCIDITY_OOYE_POLICY || "{}") ?? {}
@@ -143,6 +143,35 @@ async function relay({db, discord, api}, id, outbound) {
   return await protect(api, row.space_id) && await protect(api, row.room_id, row.space_id, direction)
 }
 
+// Only a message actually bridged through the current pair is a valid target.
+// Never infer a target from its time, a cached channel, or room membership.
+function mapped(db, target) {
+  if (typeof target !== "string") return
+  const key = target.startsWith("$") ? "event_id" : "message_id"
+  const row = db.prepare("SELECT e.event_id, e.message_id, c.channel_id, c.room_id FROM event_message e " +
+    "JOIN message_room USING(message_id) JOIN historical_channel_room h USING(historical_room_index) " +
+    "JOIN channel_room c ON c.channel_id = h.reference_channel_id AND c.room_id = h.room_id " +
+    "WHERE e." + key + " = ? AND c.guild_id = ? AND c.thread_parent IS NULL ORDER BY e.part LIMIT 1")
+    .get(target, config.guild_id)
+  if (row && pair(row.channel_id, row.room_id)) return row
+}
+
+function packet(db, {t, d}) {
+  const local = id => snowflake(id) && mapped(db, id)?.channel_id === d.channel_id
+  if (t === "MESSAGE_CREATE" || t === "MESSAGE_UPDATE") {
+    // Crossposts and forwards can contain a complete snapshot of another channel.
+    if (d.backfill || d.message_snapshots?.length || d.message_reference?.type === MessageReferenceType.Forward ||
+        (d.flags & MessageFlags.IsCrosspost)) return false
+    return t === "MESSAGE_CREATE" ? [0, 19].includes(d.type) : local(d.id)
+  }
+  if (t === "MESSAGE_DELETE_BULK") {
+    d.ids = d.ids.filter(local)
+    return d.ids.length > 0
+  }
+  if (t === "MESSAGE_DELETE") return local(d.id)
+  return t.startsWith("MESSAGE_REACTION_") && local(d.message_id)
+}
+
 async function matrix(event, bot, context) {
   if (event.type === "m.room.member") {
     return event.state_key === bot && (["leave", "ban"].includes(event.content.membership) ||
@@ -150,10 +179,11 @@ async function matrix(event, bot, context) {
   }
   if (!["m.room.message", "m.sticker", "m.reaction", "m.room.redaction"].includes(event.type)) return false
   if (event.content?.["m.relates_to"]?.key === "🔁" || event.content?.["m.relates_to"]?.rel_type === "m.thread") return false
+  const edit = event.content?.["m.relates_to"]
+  if (edit?.rel_type === "m.replace" && (!edit.event_id || !event.content["m.new_content"])) return false
   if (!await relay(context, event.room_id, true)) return false
-  // OOYE looks up mapped messages by event ID. Keep edits, reactions,
-  // replies and redactions within the originating Matrix room, even after
-  // a policy change. The homeserver is authoritative for event membership.
+  // A Matrix reply can carry old text in both body and formatted_body.
+  // Drop unmatched relations before fetching any content or forwarding files.
   const relations = [event.content?.["m.relates_to"], event.content?.["m.new_content"]?.["m.relates_to"]]
   const targets = new Set([event.redacts, event.content?.redacts])
   for (const relation of relations) {
@@ -163,10 +193,18 @@ async function matrix(event, bot, context) {
   targets.delete(undefined)
   for (const target of targets) {
     if (typeof target !== "string" || !target.startsWith("$")) return false
+    let row = mapped(context.db, target)
+    if (!row && event.type === "m.room.redaction") {
+      // OOYE stores reaction IDs separately from message events.
+      const hash = require("./matrix/utils").getEventIDHash(target)
+      const id = context.db.prepare("SELECT message_id FROM reaction WHERE hashed_event_id = ?").pluck().get(hash)
+      row = mapped(context.db, id)
+    }
+    if (row?.room_id !== event.room_id) return false
     const original = await context.api.getEvent(event.room_id, target).catch(() => null)
     if (original?.room_id !== event.room_id || original.event_id !== target) return false
   }
   return true
 }
 
-module.exports = {guild, installQuery, space, pair, target, owner, loginRoom, mode, writable, protect, relay, matrix}
+module.exports = {guild, installQuery, space, pair, target, owner, loginRoom, mode, writable, protect, relay, mapped, packet, matrix}

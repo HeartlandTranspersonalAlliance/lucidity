@@ -154,7 +154,8 @@ patch("d2m/discord-packets.js", (r, cut) => {
     "try {",
     'if (!message.t?.startsWith("MESSAGE_") || !policy.guild(message.d.guild_id)) return',
     'const api = sync.require("../matrix/api")',
-    "if (!await policy.relay({db: passthrough.db, discord: client, api}, message.d.channel_id, false)) return"
+    "if (!await policy.relay({db: passthrough.db, discord: client, api}, message.d.channel_id, false)) return",
+    "if (!policy.packet(passthrough.db, message)) return"
   ].join("\n\t\t"))
   r("await eventDispatcher.onError(client, e, message)", 'console.warn("OOYE Discord event blocked")')
 })
@@ -186,7 +187,67 @@ patch("m2d/actions/channel-webhook.js", r => {
     r(send + method, 'async webhook => {\n\t\tdata = {...data, allowed_mentions: {parse: [], replied_user: false}}\n\t\treturn discord.snow.webhook.' + method)
   }
 })
-patch("d2m/converters/message-to-event.js", r => {
+patch("d2m/converters/message-to-event.js", (r, cut) => {
   r('if (message.mention_everyone) return "@room"', "", 2)
-  r("if (message.mention_everyone) mentions.room = true", "")
+  // Use native replies only. Discard cached text, webhook-emulated quotes,
+  // snapshot forwards and timestamp guesses, including during edit conversion.
+  cut("let repliedToEventRow = null", "/** @type {Map<string, Promise<string>>}", [
+    "const ref = message.message_reference",
+    "const repliedToEventRow = message.type === DiscordTypes.MessageType.Reply && ref?.channel_id === message.channel_id",
+    "  ? localMessage(ref.message_id) : null",
+    "delete message.referenced_message",
+    "function localMessage(id) {",
+    "  const row = policy.mapped(db, id)",
+    "  return row?.channel_id === message.channel_id ? row : null",
+    "}", ""
+  ].join("\n\t"))
+  cut("/**\n\t * @param {string} messageID", "async function transformContentMessageLinks")
+  cut("const row = await getHistoricalEventRow(messageID, channelID)", "const via = await getViaServersMemo(row.room_id)", [
+    "const row = channelID === message.channel_id && localMessage(messageID)",
+    'if (!row) return "[unavailable message]"', ""
+  ].join("\n\t\t\t\t"))
+  cut("// Fallback body/formatted_body for replies", "if (isInteraction && !isThinkingInteraction")
+  r("repliedToEventRow && !repliedToEventInDifferentRoom", "repliedToEventRow")
+  cut("// Forwarded content appears first", "if (isInteraction && isThinkingInteraction")
+  cut("// Then scheduled events", "// Then attachments")
+  // A pasted CDN URL has no verifiable message mapping. Do not grant it
+  // durable proxy access. Actual attachments still use attachmentToEvent.
+  cut("function transformAttachmentLinks(content) {", "\n\t}", [
+    "function transformAttachmentLinks(content) {",
+    'return content.replace(/https:\\/\\/(?:cdn|media)\\.discordapp\\.(?:com|net)\\/attachments\\/[^\\s<>]+/g, "[unavailable attachment]")'
+  ].join("\n\t\t"))
+  cut("// Mentions scenario 3: scan", "for (const maybeChildNodesArray", "}\n\t\t\t\t")
+  r('node.row = select("channel_room"', 'node.row = node.id === message.channel_id && select("channel_room"')
+  cut("if (!node.row) { // fallback for when this channel is not bridged", "else if (useHTML)", 'if (!node.row) return "#other-channel"\n\t\t\t')
+})
+patch("m2d/converters/event-to-message.js", (r, cut) => {
+  // Do not resolve aliases or guess Discord IDs from old Matrix events.
+  r("handleRoomOrMessageLinks(input, di)", "handleRoomOrMessageLinks(input, channel)", 2)
+  r("handleRoomOrMessageLinks(content, di)", "handleRoomOrMessageLinks(content, channel)")
+  cut("// Resolve room alias to room ID", "input = input.slice(0, match.index + offset)", [
+    "roomID = decodeURIComponent(roomID)",
+    "const row = eventID && policy.mapped(db, decodeURIComponent(eventID))",
+    "if (!policy.pair(channel.id, roomID) || (eventID && row?.channel_id !== channel.id)) {",
+    "  result = resultType === 'html' ? '\"#\">' : '[unavailable link]' + endMarker",
+    "} else if (eventID) {",
+    "  result = MAKE_RESULT.MESSAGE_LINK[resultType](channel.guild_id, channel.id, row.message_id)",
+    "} else result = MAKE_RESULT.ROOM_LINK[resultType](channel.id)", ""
+  ].join("\n\t\t"))
+  cut("async function checkWrittenMentions(", "\n}", "async function checkWrittenMentions() { return null")
+  // A concurrent deletion must not turn an edit into a fresh message.
+  r("if (!await retrigger.waitForEvent(originalEventId)) return", 'if (!await retrigger.waitForEvent(originalEventId)) throw Error("Missing edit target")')
+  r("if (!messageIDsToEdit.length) return", 'if (!messageIDsToEdit.length) throw Error("Missing edit target")')
+  // Edits inherit the original reply, even when m.new_content omits it.
+  // Re-check at point of use. Never quote a client-provided fallback.
+  cut("let repliedToEvent\n", "// If the event has been edited", [
+    "const target = policy.mapped(db, repliedToEventId)",
+    'if (target?.channel_id !== channel.id || target.room_id !== event.room_id) throw Error("Unmapped reply")',
+    "let repliedToEvent = await di.api.getEvent(event.room_id, repliedToEventId)",
+    'if (repliedToEvent.room_id !== event.room_id || repliedToEvent.event_id !== repliedToEventId) throw Error("Wrong reply target")',
+    'if (shouldProcessTextEvent) event.content.body = event.content.body.replace(/^(?:> [^\\n]*\\n)+\\n/, "")', ""
+  ].join("\n\t\t\t"))
+  cut("replyLine = await getL1L2ReplyLine()", "const sender = repliedToEvent.sender", [
+    'replyLine = "https://discord.com/channels/" + guild.id + "/" + channel.id + "/" + target.message_id + " "', ""
+  ].join("\n\t\t\t"))
+  r('select("member_cache", "displayname", {mxid: sender})', 'select("member_cache", "displayname", {mxid: sender, room_id: event.room_id})')
 })
