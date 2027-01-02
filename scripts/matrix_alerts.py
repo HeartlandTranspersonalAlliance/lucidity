@@ -20,6 +20,7 @@ OWNER = "@dale:heartlandta.org"
 NAMES = {
     "Heartbeat", "TargetDown", "UnitFailed", "LowMemory", "LowDisk", "HighCPU",
     "Expiry", "ApplicationUnhealthy", "BackupOverdue", "DeploymentDrift", "TestAlert",
+    "BackupStagingLowDisk", "BackupProjectionUnavailable", "TestBackupStagingLowDisk",
 }
 STATUSES = {"firing", "resolved"}
 LIMIT = 256 * 1024
@@ -31,6 +32,16 @@ def notice(name, status):
         raise ValueError
     if name == "Heartbeat" and status == "firing":
         return "Lucidity daily heartbeat received. This confirms the notification path only."
+    if name in {"BackupStagingLowDisk", "TestBackupStagingLowDisk"}:
+        prefix = "TEST · Simulated disk space · " if name == "TestBackupStagingLowDisk" else ""
+        if status == "firing":
+            return (prefix + "Lucidity WARNING · Backup staging would leave less than 20% free "
+                    "on the data disk. Check Matrix media growth and revisit Cloudflare R2.")
+        return prefix + "Lucidity RESOLVED · The backup staging warning for less than 20% free has cleared."
+    if name == "BackupProjectionUnavailable":
+        if status == "firing":
+            return "Lucidity WARNING · Backup disk projection missing or stale. Check lucidity-backup-capacity."
+        return "Lucidity RESOLVED · Backup disk projections are available again."
     return f"Lucidity {status.upper()} · {name}"
 
 

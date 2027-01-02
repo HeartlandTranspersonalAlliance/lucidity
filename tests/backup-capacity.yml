@@ -1,0 +1,63 @@
+rule_files: [rules.json]
+evaluation_interval: 1m
+tests:
+  - name: Only projected free space strictly below 20 percent fires
+    interval: 1m
+    input_series:
+      - series: 'lucidity_backup_projected_free_bytes{instance="host",job="node"}'
+        values: '21 20 19 -1 20 21'
+      - series: 'lucidity_backup_size_bytes{instance="host",job="node"}'
+        values: '100+0x5'
+    alert_rule_test:
+      - alertname: BackupStagingLowDisk
+        eval_time: 0m
+        exp_alerts: []
+      - alertname: BackupStagingLowDisk
+        eval_time: 1m
+        exp_alerts: []
+      - alertname: BackupStagingLowDisk
+        eval_time: 2m
+        exp_alerts: &warning
+          - exp_labels: {instance: host, job: node}
+            exp_annotations:
+              summary: Backup staging would leave less than 20% free. Review Matrix media growth and R2.
+              description: host node
+      - alertname: BackupStagingLowDisk
+        eval_time: 3m
+        exp_alerts: *warning
+      - alertname: BackupStagingLowDisk
+        eval_time: 4m
+        exp_alerts: []
+  - name: A missing sample is unknown, never a low-space reading
+    alert_rule_test:
+      - alertname: BackupStagingLowDisk
+        eval_time: 21m
+        exp_alerts: []
+      - alertname: BackupProjectionUnavailable
+        eval_time: 19m
+        exp_alerts: []
+      - alertname: BackupProjectionUnavailable
+        eval_time: 21m
+        exp_alerts:
+          - exp_annotations:
+              summary: Backup staging capacity estimate missing or stale
+              description: ' '
+  - name: A long backup can skip readings before a stale sample fires
+    interval: 1m
+    input_series:
+      - series: 'lucidity_backup_projection_timestamp_seconds{instance="host",job="node"}'
+        values: '0+0x202 12180'
+    alert_rule_test:
+      - alertname: BackupProjectionUnavailable
+        eval_time: 180m
+        exp_alerts: []
+      - alertname: BackupProjectionUnavailable
+        eval_time: 202m
+        exp_alerts:
+          - exp_labels: {instance: host, job: node}
+            exp_annotations:
+              summary: Backup staging capacity estimate missing or stale
+              description: host node
+      - alertname: BackupProjectionUnavailable
+        eval_time: 203m
+        exp_alerts: []
