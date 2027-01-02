@@ -410,16 +410,5 @@ in {
       }
     '';
   };
-  services.openbao = lib.mkIf (cfg.deployment.openbao or false) {
-    enable = true;
-    settings = {
-      listener.local = {
-        type = "unix";
-        address = "/run/openbao/openbao.sock";
-        tls_disable = true;
-      };
-      storage.file.path = "/var/lib/openbao";
-      disable_mlock = true;
-    };
-  };
+  imports = [./openbao.nix];
 }
