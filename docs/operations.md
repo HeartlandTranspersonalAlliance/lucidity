@@ -88,6 +88,16 @@ The `hta-site` repository publishes these files on GitHub Pages. The existing si
 
 Use `lucidity matrix check` and the [Cloudflare procedure](guides/matrix-discovery.md) to check JSON headers, CORS and rollback. A DNS-only apex bypasses Cloudflare rules. GitHub Pages ignores `_headers`. Check client discovery and federation with a remote homeserver before issuing real `@user:heartlandta.org` identities.
 
+## Read-only dashboard
+
+Open [Lucidity](https://dashboard.heartlandta.org/) with the Lucidity Google provider and a verified `@psychedelickc.org` address. The dedicated Access application covers the entire hostname. Require Google in addition to the email domain. Keep its audience separate from OpenPost. Nginx checks the dashboard assertion even on loopback and Nebula. Keep Cloudflare caching off for these private responses and redirect HTTP to HTTPS for this hostname.
+
+Use the time selector for one, six or 24 hours of history. Select a service to see what it checks. The overview reports observed availability at two-minute intervals and excludes missing samples from the denominator. The response card averages successful public probes at each sample. A process check alone does not confirm sign-in, publishing or message delivery.
+
+Alert history groups by rule and samples every minute. It shows current pending and firing rules and up to 100 recent incidents. First observed times are limited by the 24-hour window. Priority is assigned by the dashboard. Heartbeat indicates rule evaluation, so continue to check the private Matrix Alerts room for delivery. Backup capacity uses the existing staging estimate and shows an unavailable reading after three hours.
+
+The unprivileged `lucidity-dashboard.timer` refreshes an atomic snapshot under `/run/lucidity-dashboard` once per minute with fixed localhost queries. A failed collection leaves the last complete file in place. A refresh error or a clock difference over four minutes triggers a warning. Inspect `lucidity-dashboard.service`, `lucidity-dashboard-access.socket` and `lucidity-dashboard-access.service` over the mesh. Check the shared certificate SAN and expect a direct unauthenticated HTTPS GET of `/snapshot.json` at the origin to return 403. The public path should require Google login. Do not enable a public probe that mistakes the login page for dashboard health.
+
 ## Routine checks and alerts
 
 ```sh

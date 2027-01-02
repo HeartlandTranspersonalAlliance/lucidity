@@ -30,6 +30,7 @@ in {
   perSystem = {pkgs, ...}: {
     checks = {
       applications = import ../../tests/apps.nix {inherit pkgs lib production test withAccess;};
+      dashboard = import ../../tests/dashboard.nix {inherit pkgs lib host test;};
       backup-capacity = assert production.systemd.timers.lucidity-backup-capacity.timerConfig.OnUnitActiveSec == "15min";
       assert !(test.systemd.timers ? lucidity-backup-capacity);
       assert !matrixEnabled || (lib.last alerts.receivers).webhook_configs == [(lib.last (hooks production))];
@@ -99,6 +100,8 @@ in {
           python3 -B - <<'PY'
           import json
           from scripts.matrix_alerts import NAMES
+          from scripts.dashboard import SEVERITY
+          assert set(SEVERITY) == NAMES - {"Heartbeat", "TestAlert", "TestBackupStagingLowDisk"}
           rules = json.loads(${builtins.toJSON (builtins.head production.services.prometheus.rules)})
           assert {rule["alert"] for group in rules["groups"] for rule in group["rules"]} == NAMES - {"TestAlert", "TestBackupStagingLowDisk"}
           PY

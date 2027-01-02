@@ -40,7 +40,11 @@
           ''
             add_header Strict-Transport-Security "max-age=31536000" always;
             add_header X-Content-Type-Options nosniff always;
-            add_header Referrer-Policy strict-origin-when-cross-origin always;
+            add_header Referrer-Policy ${
+              if name == "dashboard"
+              then "no-referrer"
+              else "strict-origin-when-cross-origin"
+            } always;
           ''
           + lib.optionalString a.meshOnly ''
             if ($lucidity_admin = 0) { return 403; }

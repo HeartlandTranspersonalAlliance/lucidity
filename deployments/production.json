@@ -23,6 +23,7 @@
     "bridge": "bridge.heartlandta.org",
     "ntfy": "ntfy.heartlandta.org",
     "apps": "apps.heartlandta.org",
+    "dashboard": "dashboard.heartlandta.org",
     "mesh": "mesh.heartlandta.org"
   },
   "matrix": {
@@ -46,6 +47,10 @@
     "131.0.72.0/22"
   ],
   "openpost_public": true,
+  "dashboard_access": {
+    "team": "odd-dream-34f9",
+    "audience": "5b46320f0dacf4798ad9eee4793694f375e135a010748d647ca5861b9da3a515"
+  },
   "openpost_access": {
     "team": "odd-dream-34f9",
     "audience": "b17bb1f325aacda0a5ef2b0c190900d75df0430aec67888fc2a435b6e6991005"
