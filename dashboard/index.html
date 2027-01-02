@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <meta name="robots" content="noindex,nofollow">
+  <title>Lucidity · System overview</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath fill='%23ad9aff' d='M16 0L23 11L32 16L23 21L16 32L9 21L0 16L9 11ZM16 9L11 16L16 23L21 16Z'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="/dashboard.css">
+  <script src="/dashboard.js" defer></script>
+</head>
+<body>
+  <header>
+    <div class="wrap bar">
+      <a href="#overview" class="brand">
+        <svg aria-hidden="true" viewBox="0 0 38 38" width="35" height="35">
+          <path fill="#bdaeff" d="M19 0 26 11 19 15 12 11Z"/>
+          <path fill="#a792ff" d="M0 19 11 12 15 19 11 26Z"/>
+          <path fill="#8771fe" d="M19 38 12 27 19 23 26 27Z"/>
+          <path fill="#d7ccff" d="M38 19 27 26 23 19 27 12Z"/>
+          <path fill="#fff" d="m19 15 4 4-4 4-4-4Z"/>
+        </svg>Lucidity
+      </a>
+      <nav aria-label="Monitoring">
+        <a href="#overview" aria-current="page"><span data-icon="grid"></span>Overview</a>
+        <a href="#services"><span data-icon="stack"></span>Services</a>
+        <a href="#alerts"><span data-icon="bell"></span>Alerts<span id="badge" hidden></span></a>
+      </nav>
+      <div class="sync">
+        <span id="updated" role="status">Connecting…</span>
+        <button id="refresh" aria-label="Refresh data" title="Refresh data" data-icon="refresh"></button>
+      </div>
+    </div>
+  </header>
+  <main class="wrap">
+    <div class="heading">
+      <div>
+        <div class="eyebrow"><span class="dot"></span>Production <span class="divider">/</span> Ohio</div>
+        <h1 id="title">System overview</h1>
+      </div>
+      <div id="range" role="group" aria-label="History window">
+        <button data-hours="1" aria-pressed="false">1h</button>
+        <button data-hours="6" aria-pressed="false">6h</button>
+        <button data-hours="24" aria-pressed="true">24h</button>
+      </div>
+    </div>
+    <div id="message" role="alert" hidden></div>
+    <noscript>Enable JavaScript to load monitoring data.</noscript>
+    <div id="view" aria-busy="true">Loading service checks…</div>
+    <footer><span>Lucidity · Heartland Transpersonal Alliance</span>
+      <span>Refreshes every minute &nbsp;·&nbsp; <span id="tz">Local time</span></span>
+    </footer>
+  </main>
+  <dialog aria-labelledby="detailTitle">
+    <form method="dialog"><button aria-label="Close" data-icon="close"></button></form>
+    <div id="detail"></div>
+  </dialog>
+</body>
+</html>

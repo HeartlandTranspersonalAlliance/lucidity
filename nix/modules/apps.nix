@@ -65,6 +65,7 @@ in {
     ./apps/workloads.nix
     ./apps/runtime.nix
     ./apps/edge.nix
+    ./apps/dashboard.nix
     ./apps/openpost-access.nix
     ./apps/health.nix
   ];

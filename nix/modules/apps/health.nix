@@ -34,6 +34,15 @@ in {
           systemctl is-active --quiet lucidity-openpost-access.socket
           systemctl is-active --quiet lucidity-openpost-access.service
         ''}
+        ${lib.optionalString (config.systemd.services ? lucidity-dashboard-access) ''
+          systemctl is-active --quiet lucidity-dashboard-access.socket
+          systemctl is-active --quiet lucidity-dashboard-access.service
+          systemctl is-active --quiet lucidity-dashboard.timer
+          # A direct request from this host must still require an Access JWT.
+          code=$(curl -sS --noproxy '*' --connect-timeout 3 --max-time 8 -o /dev/null -w '%{http_code}' \
+            --resolve '${apps.dashboard.hostname}:443:127.0.0.1' 'https://${apps.dashboard.hostname}/snapshot.json')
+          [[ $code == 403 ]] || { echo "Dashboard Access check failed" >&2; exit 1; }
+        ''}
         ${lib.optionalString (config.systemd.services ? lucidity-matrix-alerts) ''
           systemctl is-active --quiet lucidity-matrix-alerts.service
         ''}
