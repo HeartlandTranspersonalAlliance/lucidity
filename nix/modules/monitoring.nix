@@ -21,6 +21,14 @@
   files = "/var/lib/lucidity-metrics";
   extended = cfg.deployment.extended_monitoring or false;
   matrixAlerts = prod && (cfg.deployment.matrix_alerts_enabled or false);
+  matrixHook = {
+    url = "http://127.0.0.1:9386/hook";
+    send_resolved = true;
+    http_config = {
+      follow_redirects = false;
+      authorization.credentials_file = "/run/lucidity-matrix-hook/key";
+    };
+  };
   matrixSecret = key:
     lib.mkIf matrixAlerts {
       secretId = "lucidity/production/matrix";
@@ -107,34 +115,39 @@ in {
           receiver = "ntfy";
           group_by = ["alertname" "instance"];
           repeat_interval = "4h";
-          routes = [
-            {
-              receiver = "ntfy";
-              matchers = ["alertname=\"Heartbeat\""];
-              repeat_interval = "24h";
-            }
-          ];
+          routes =
+            [
+              {
+                receiver = "ntfy";
+                matchers = ["alertname=\"Heartbeat\""];
+                repeat_interval = "24h";
+              }
+            ]
+            ++ lib.optional matrixAlerts {
+              receiver = "matrix-capacity";
+              matchers = [''alertname=~"BackupStagingLowDisk|BackupProjectionUnavailable|TestBackupStagingLowDisk"''];
+              group_wait = "10s";
+              group_interval = "1m";
+            };
         };
-        receivers = [
-          {
-            name = "ntfy";
-            webhook_configs =
-              [
-                {
-                  url = "http://127.0.0.1:8000/hook";
-                  send_resolved = true;
-                }
-              ]
-              ++ lib.optional matrixAlerts {
-                url = "http://127.0.0.1:9386/hook";
-                send_resolved = true;
-                http_config = {
-                  follow_redirects = false;
-                  authorization.credentials_file = "/run/lucidity-matrix-hook/key";
-                };
-              };
-          }
-        ];
+        receivers =
+          [
+            {
+              name = "ntfy";
+              webhook_configs =
+                [
+                  {
+                    url = "http://127.0.0.1:8000/hook";
+                    send_resolved = true;
+                  }
+                ]
+                ++ lib.optional matrixAlerts matrixHook;
+            }
+          ]
+          ++ lib.optional matrixAlerts {
+            name = "matrix-capacity";
+            webhook_configs = [matrixHook];
+          };
       };
     };
     alertmanager-ntfy = {
@@ -163,6 +176,8 @@ in {
               ]
               ++ lib.optionals prod [
                 (rule "BackupOverdue" "time() - lucidity_backup_timestamp > 108000 or absent(lucidity_backup_timestamp)" "5m" "Backup overdue")
+                (rule "BackupStagingLowDisk" "lucidity_backup_projected_free_bytes / lucidity_backup_size_bytes < 0.20" "0m" "Backup staging would leave less than 20% free. Review Matrix media growth and R2.")
+                (rule "BackupProjectionUnavailable" "time() - lucidity_backup_projection_timestamp_seconds > 10800 or absent(lucidity_backup_projection_timestamp_seconds)" "20m" "Backup staging capacity estimate missing or stale")
                 (rule "DeploymentDrift" "lucidity_deployed == 0 or absent(lucidity_deployed)" "10m" "Deployment drift or quarantine")
               ];
           }
@@ -231,6 +246,37 @@ in {
         "10.89.${toString cfg.apps.continuwuity.slot}.0/24"
       ];
       LimitCORE = 0;
+    };
+  };
+  # Keep directory walks out of the minute-by-minute health check.
+  systemd.services.lucidity-backup-capacity = lib.mkIf prod {
+    description = "Estimate free data volume space after local backup staging";
+    unitConfig.RequiresMountsFor = "/srv/lucidity";
+    path = [pkgs.coreutils];
+    serviceConfig = {
+      Type = "oneshot";
+      ExecStart = "${pkgs.python3}/bin/python3 -I -B ${../../scripts/backup_capacity.py}";
+      StateDirectory = "lucidity-metrics";
+      UMask = "0077";
+      Nice = 15;
+      IOSchedulingClass = "idle";
+      TimeoutStartSec = "5min";
+      CapabilityBoundingSet = ["CAP_DAC_READ_SEARCH"];
+      NoNewPrivileges = true;
+      PrivateNetwork = true;
+      PrivateDevices = true;
+      PrivateTmp = true;
+      ProtectHome = true;
+      ProtectSystem = "strict";
+      ReadWritePaths = ["/run/lock"];
+    };
+  };
+  systemd.timers.lucidity-backup-capacity = lib.mkIf prod {
+    wantedBy = ["timers.target"];
+    timerConfig = {
+      OnBootSec = "2min";
+      OnUnitActiveSec = "15min";
+      AccuracySec = "15s";
     };
   };
   systemd.services.lucidity-collect = {

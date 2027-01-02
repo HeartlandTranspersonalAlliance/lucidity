@@ -105,11 +105,45 @@ Create an ntfy reader using the interactive `ntfy user add` command with the ser
 
 `extended_monitoring` enables Grafana, Loki and Alloy. First provision stable `grafana_secret_key` and `grafana_admin_password` fields in the monitoring secret. `openbao` enables a local Unix-socket service and requires its own initialization, unsealing, access policy and recovery drill. Keep these options disabled until resource use and persistence have been qualified. AWS Secrets Manager remains the runtime source for this deployment.
 
+### Backup staging capacity
+
+Production runs `lucidity-backup-capacity.timer` every 15 minutes. The check
+subtracts an estimated full local copy of the active sources in
+`/etc/lucidity/backup.json` and the image manifest from available bytes on
+`/srv/lucidity`. Matrix media is already part of the Matrix source. The check
+uses allocated blocks and counts hard links once per copied tree. It measures
+current usage without forecasting new writes, metadata overhead or reflink
+savings. An additional native PostgreSQL dump would need its own estimator.
+
+**BackupStagingLowDisk** fires when projected free bytes divided by total
+filesystem bytes falls strictly below 20%. At or above 20% the warning clears.
+With Matrix enabled, only the private Alerts room receives this warning and its
+recovery. The usual four-hour reminder interval applies while it is active.
+The existing **LowDisk** alert still covers actual free space on both disks.
+
+On a warning, check the latest readings and growth of each backup source.
+Revisit Cloudflare R2 if Matrix media is driving the shortfall. A warning
+never changes storage or skips a backup. The [recovery guide](recovery.md)
+describes staging space and restore requirements.
+
+```sh
+systemctl list-timers lucidity-backup-capacity.timer
+sudo cat /var/lib/lucidity-metrics/backup-capacity.prom
+```
+
+The collector checks the outer deployment and backup lock before scanning
+and again when measuring free space. A busy lock or failed scan preserves
+the last complete sample. **BackupProjectionUnavailable** warns if the
+reading is absent or over three hours old for 20 minutes. Check the mount,
+backup status and `journalctl -u lucidity-backup-capacity`. Once the backup
+finishes, use `sudo systemctl start lucidity-backup-capacity` to resample.
+This check reads filesystem metadata and leaves running services alone.
+
 ### Private Matrix alerts
 
 **Dale checks the Alerts room daily.** Expect a heartbeat roughly every 24 hours. If it is overdue beyond a few minutes of grouping delay, resolves, or the room is unavailable, check ntfy and investigate the host and notification services through the private administration path. A heartbeat confirms delivery only. Both channels run on Lucidity, so a host outage can silence both. This daily check is the independent safeguard.
 
-For a fresh host, set `matrix_alerts_enabled` to false in the production inventory until enrollment is complete. Use a private, non-federated, invite-only, unencrypted **Alerts** room with only `@dale:heartlandta.org` and the non-admin sender `@lucidity-alerts:heartlandta.org` joined. Give the sender permission to post ordinary messages only. Keep registration closed. The relay checks the identity, membership and room settings before each notice. It sends only fixed alert names and statuses or a daily heartbeat. Inspect details privately in Alertmanager.
+For a fresh host, set `matrix_alerts_enabled` to false in the production inventory until enrollment is complete. Use a private, non-federated, invite-only, unencrypted **Alerts** room with only `@dale:heartlandta.org` and the non-admin sender `@lucidity-alerts:heartlandta.org` joined. Give the sender permission to post ordinary messages only. Keep registration closed. The relay checks the identity, membership and room settings before each notice. It sends only fixed text for known alerts and statuses. Inspect details privately in Alertmanager.
 
 Before promoting `matrix_alerts_enabled = true`, provision the sender's dedicated device token and the room ID in the two fields above. Missing fields can block the shared credentials service at boot. Preserve other required fields. Alertmanager authenticates to the relay with a separate, ephemeral local key. Only the relay receives the Matrix credentials. It connects directly to Continuwuity on loopback. The ntfy webhook remains in the same receiver.
 

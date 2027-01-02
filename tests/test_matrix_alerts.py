@@ -92,6 +92,23 @@ class MatrixAlerts(unittest.TestCase):
                     self.assertEqual(req[3]["Authorization"], "Bearer fake-token")
                 self.assertTrue(all(c.args == ("127.0.0.1", 8008) for c in self.http.call_args_list))
 
+    def test_capacity_warning_recovery_and_simulation(self):
+        for name in ("BackupStagingLowDisk", "TestBackupStagingLowDisk", "BackupProjectionUnavailable"):
+            for status in ("firing", "resolved"):
+                with self.subTest(name=name, status=status):
+                    self.payload["groupLabels"]["alertname"] = name
+                    self.payload["status"] = status
+                    send = response({"event_id": "$fake"})
+                    self.http.side_effect = [response({"user_id": relay.SENDER}), response(private_room()), send]
+                    self.assertEqual(self.post(self.payload), 204)
+                    body = json.loads(send.request.call_args.args[2])["body"]
+                    self.assertEqual(body.startswith("TEST"), name.startswith("Test"))
+                    self.assertNotIn("private-", body)
+                    self.assertIn("WARNING" if status == "firing" else "RESOLVED", body)
+                    if status == "firing" and name.endswith("LowDisk"):
+                        self.assertIn("less than 20%", body)
+                        self.assertIn("Cloudflare R2", body)
+
     def test_repeated_heartbeat_and_recovery(self):
         with patch.object(self.matrix, "verify"), patch.object(
                 self.matrix, "request", return_value={"event_id": "$fake"}) as send:

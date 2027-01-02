@@ -21,11 +21,31 @@
   hooks = system: (builtins.head system.services.prometheus.alertmanager.configuration.receivers).webhook_configs;
   alerts = production.services.prometheus.alertmanager.configuration;
   matrixEnabled = production.lucidity.deployment.matrix_alerts_enabled or false;
+  capacityReceiver =
+    if matrixEnabled
+    then "matrix-capacity"
+    else "ntfy";
   localModule = config.flake.nixosModules.lucidity-local;
 in {
   perSystem = {pkgs, ...}: {
     checks = {
       applications = import ../../tests/apps.nix {inherit pkgs lib production test withAccess;};
+      backup-capacity = assert production.systemd.timers.lucidity-backup-capacity.timerConfig.OnUnitActiveSec == "15min";
+      assert !(test.systemd.timers ? lucidity-backup-capacity);
+      assert !matrixEnabled || (lib.last alerts.receivers).webhook_configs == [(lib.last (hooks production))];
+        pkgs.runCommand "lucidity-backup-capacity-check" {
+          nativeBuildInputs = [pkgs.prometheus.cli production.services.prometheus.alertmanager.package];
+        } ''
+          cp ${pkgs.writeText "rules.json" (builtins.head production.services.prometheus.rules)} rules.json
+          cp ${../../tests/backup-capacity.yml} test.yml
+          promtool test rules test.yml
+          config=${pkgs.writeText "routes.json" (builtins.toJSON alerts)}
+          for name in BackupStagingLowDisk BackupProjectionUnavailable TestBackupStagingLowDisk; do
+            amtool config routes test --config.file="$config" --verify.receivers=${capacityReceiver} alertname="$name"
+          done
+          amtool config routes test --config.file="$config" --verify.receivers=ntfy alertname=LowDisk
+          touch "$out"
+        '';
       platform-vm = import ../../tests/platform-vm.nix {inherit pkgs localModule;};
       platform = assert production.services.amazon-ssm-agent.enable;
       assert lib.elem "veth*" production.networking.dhcpcd.denyInterfaces;
@@ -80,7 +100,7 @@ in {
           import json
           from scripts.matrix_alerts import NAMES
           rules = json.loads(${builtins.toJSON (builtins.head production.services.prometheus.rules)})
-          assert {rule["alert"] for group in rules["groups"] for rule in group["rules"]} == NAMES - {"TestAlert"}
+          assert {rule["alert"] for group in rules["groups"] for rule in group["rules"]} == NAMES - {"TestAlert", "TestBackupStagingLowDisk"}
           PY
           python3 -B -m unittest discover -s tests -p 'test_*.py'
           bash tests/test-ci-notify.sh

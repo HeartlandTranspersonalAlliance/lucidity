@@ -94,7 +94,9 @@ class MatrixDiscovery(unittest.TestCase):
             self.assertEqual([c.args[0] for c in fetch.call_args_list], list(BODIES))
             fetch.side_effect = [fixture(CLIENT, media="application/octet-stream"), fixture(SERVER), fixture("/")]
             self.assertEqual(discovery.main(["--baseline"]), 0)
-            fetch.side_effect = [HTTPError(CLIENT, 302, "", {}, None), fixture(SERVER), TimeoutError()]
+            redirect = HTTPError(CLIENT, 302, "", {}, None)
+            self.addCleanup(redirect.close)
+            fetch.side_effect = [redirect, fixture(SERVER), TimeoutError()]
             self.assertEqual(discovery.main([]), 1)
 
 
