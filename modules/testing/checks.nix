@@ -47,6 +47,21 @@ in {
           amtool config routes test --config.file="$config" --verify.receivers=ntfy alertname=LowDisk
           touch "$out"
         '';
+      matrix-login = let
+        python = pkgs.python3.withPackages (p: [p.bcrypt p.cryptography p.pyjwt p.pyyaml]);
+        schedule = import ../../tests/matrix-sso/schedule.nix {runner = "/bin/fixture";};
+        timer = schedule.systemd.timers.lucidity-matrix-board.timerConfig;
+        service = schedule.systemd.services.lucidity-matrix-board.serviceConfig;
+      in
+        assert timer.OnCalendar == "*-*-* *:00/15:00 UTC" && timer.Persistent;
+        assert timer.Unit == "lucidity-matrix-board.service";
+        assert service.Type == "oneshot" && service.ExecStart == "/bin/fixture";
+        assert !(production.systemd.timers ? lucidity-matrix-board);
+          pkgs.runCommand "lucidity-matrix-login-rehearsal" {} ''
+            ${python}/bin/python3 -I -B ${../../tests/matrix-sso}/verify.py \
+              ${pkgs.dex-oidc}/bin/dex ${pkgs.nginx}/bin/nginx
+            touch "$out"
+          '';
       platform-vm = import ../../tests/platform-vm.nix {inherit pkgs localModule;};
       platform = assert production.services.amazon-ssm-agent.enable;
       assert lib.elem "veth*" production.networking.dhcpcd.denyInterfaces;

@@ -1,0 +1,16 @@
+{{ template "header.html" . }}
+<h1>Sign in to Matrix</h1>
+<p>Use your organization’s Google Workspace account.</p>
+{{ range .Connectors }}{{ if eq .ID "google" }}
+<a class="google" href="{{ .URL }}">
+  <img src="{{ url $.ReqPath "static/img/google-icon.svg" }}" alt="" width="20" height="20">
+  Sign in with Google
+</a>
+{{ end }}{{ end }}
+{{ range .Connectors }}{{ if eq .ID "local" }}
+<footer>
+  <a class="secondary" href="{{ .URL }}">Emergency administrator access</a>
+  <small>Requires a private administrator connection.</small>
+</footer>
+{{ end }}{{ end }}
+{{ template "footer.html" . }}
