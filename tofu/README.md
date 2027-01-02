@@ -14,6 +14,11 @@ nix flake check --no-write-lock-file
 nix run .#lucidity -- infra check
 ```
 
+This check also runs the [Matrix R2 mock plans](../nix/infra/tests/matrix-r2.tftest.hcl).
+Neither Terranix root calls the [private bucket module](modules/matrix-r2/main.tf).
+The production stages leave Matrix media on the data disk. See the
+[storage review guide](../docs/matrix-r2.md) before considering a migration.
+
 ## Prepare the state and deployment contract
 
 Inventory the existing state bucket, OIDC provider, hosted zone, DNS records,
