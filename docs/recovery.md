@@ -7,6 +7,7 @@ Target **24 hours of data loss at most** and **service restoration within eight 
 | Mechanism | Schedule | Scope |
 | --- | --- | --- |
 | Restic | 02:00 UTC daily, 7 daily, 4 weekly and 6 monthly snapshots | Cold copies of declared stateful apps and ntfy, pinned images and an optional native PostgreSQL dump |
+| Secondary Restic copy | 04:15 UTC daily with Drive enabled | Latest successful application snapshot for the UTC day, independently encrypted, no automatic deletions |
 | AWS Backup | 05:00 UTC daily, seven days | Crash-consistent recovery of the instance and attached storage |
 | Git and signed releases | Every promotion | Desired configuration, exact closure and image identities |
 | Independent escrow | At enrollment and rotation | Restic recovery credential, application key material and recovery access to AWS, KMS and the offline Nebula CA |
@@ -108,3 +109,24 @@ systemctl restart continuwuity.service
 The binding includes the account, connector identity, RocksDB UUID and filesystem object identities. It is a restart guard. It cannot prove ownership or detect an in-place data rewind. A stale approval prevents startup. Verify the separate administrator can now access the homeserver admin endpoint with HTTP 200, the original owner retains access and ordinary users remain unprivileged. The explicit grant gives no room membership or room history.
 
 Before any restore, account unlink, identity change or rollback, withdraw both the public login marker and the private approval. Restart Matrix to remove the explicit grant and check for 403. Verify the original operator still has access. Never restore the approval files from an old image. Repeat reservation and login checks before approving access again. A software rollback alone cannot reverse OIDC bindings. Follow [Continuwuity's delegated authentication guidance](https://github.com/continuwuity/continuwuity/blob/v26.11.1/docs/authentication/oidc.mdx) for accounts already linked. Restore a cold copy only in the controlled no-write window. Preserve later messages and resolve identity changes separately once writes resume.
+
+## Independent Google Drive copy
+
+Use the dedicated internal desktop OAuth client with only [drive.file](https://developers.google.com/workspace/drive/api/guides/api-specific-auth). Let the client create a separate private, empty folder for the repository. Record its immutable ID. Keep the parent and child private. The helper rejects unexpected scopes, shared folders, shortcuts as destinations, trash, missing ownership or missing write permission. Never use an unrestricted Drive token. Recheck organization ownership, API quotas and available storage periodically.
+
+The job decrypts a host-bound [systemd credential](https://www.freedesktop.org/software/systemd/man/latest/systemd-creds.html) named `lucidity-drive` from `/etc/credstore.encrypted/lucidity-drive`. It contains a JSON object with `folder_id`, `client_id`, `client_secret`, `refresh_token` and `password`. Use a fresh high-entropy Restic password. Keep a separately encrypted recovery bundle outside Drive and away from its decryption key. Protect the root disk and all machine images. Someone with root or a full disk copy can recover a host-bound credential. The secret and any refresh material stay out of the Nix store, repository and process arguments.
+
+1. On an authorized machine, verify the intended project, account, private folder and independent recovery bundle. Stream the JSON to root through a protected pipe. Encrypt with `systemd-creds encrypt --name=lucidity-drive --with-key=host - OUTPUT` to a new file in a root-only directory. Verify decryption without printing contents and install the ciphertext as root with mode 0600. A replacement host needs its own encryption of the recovered bundle.
+2. On first setup only, check the empty folder and run `sudo lucidity-drive-backup init` once. Never initialize an existing repository. To recover an existing repository, start with `snapshots`. Preserve the original OAuth client and its access to files. When reauthorizing after revocation, verify ownership and a full restore before resuming writes.
+3. With `drive_backup_enabled` active, a successful primary backup and retention pass record the exact snapshot ID in `/var/lib/lucidity/last-backup`. Allow that job to finish before the first scheduled copy. The prior empty timestamp marker is insufficient. Failed and partial snapshots must never be chosen by recency alone. A manual copy uses the same guard as the timer.
+4. The daily timer runs after the primary backup window. It copies only the matching snapshot using [Restic copy](https://restic.readthedocs.io/en/stable/045_working_with_repos.html), compares the original ID and tree, then checks metadata and a rotating thirtieth of the packs. The destination uses independent encryption and retains snapshots through primary pruning. There is no Drive prune or sync-delete job. Monitor storage growth and agree retention separately. A copy needs no second service pause. Failure does not block application startup or future primary backups.
+5. Inspect `lucidity-drive-backup.service`, the `UnitFailed` alert and `BackupOverdue` if either repository goes over 30 hours without a success marker. Check for a conflicting deployment, missing primary ID, private folder changes, OAuth revocation or quota exhaustion. After fixing the issue, rerun the job for the same day. Do not turn off access checks or substitute a newer partial snapshot.
+
+```sh
+sudo lucidity-drive-backup snapshots
+sudo lucidity-drive-backup run
+sudo lucidity-drive-backup check-full
+sudo lucidity-drive-backup restore latest /var/lib/lucidity-restore/drive-drill
+```
+
+Use an exact 64-character **destination** snapshot ID in place of `latest` for incident recovery. Restore requires a new child of the recovery directory. Compare file counts, application folders, Matrix identity and the image manifest before using any data. Retire only the temporary drill tree after verification. The independent check and restore paths require neither S3 access nor the primary repository password. Keep OpenBao snapshots and the materials needed to unseal them separate from application backups.

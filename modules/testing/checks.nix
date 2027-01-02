@@ -32,9 +32,17 @@
     else "ntfy";
   localModule = config.flake.nixosModules.lucidity-local;
 in {
-  perSystem = {pkgs, ...}: {
+  perSystem = {
+    pkgs,
+    self',
+    ...
+  }: {
     checks = {
       applications = import ../../tests/apps.nix {inherit pkgs lib production test withAccess;};
+      drive-backup = import ../../tests/drive-backup.nix {
+        inherit pkgs lib host test;
+        inherit (self'.packages) infra;
+      };
       dashboard = import ../../tests/dashboard.nix {inherit pkgs lib host test;};
       backup-capacity = assert production.systemd.timers.lucidity-backup-capacity.timerConfig.OnUnitActiveSec == "15min";
       assert !(test.systemd.timers ? lucidity-backup-capacity);
@@ -100,7 +108,7 @@ in {
       && !production.services.loki.enable
       || (production.lucidity.deployment.extended_monitoring or false);
         pkgs.runCommand "lucidity-contracts" {
-          nativeBuildInputs = [pkgs.git pkgs.bash (pkgs.python3.withPackages (p: [p.bcrypt p.pyjwt p.cryptography])) pkgs.jq pkgs.shellcheck pkgs.actionlint];
+          nativeBuildInputs = [pkgs.git pkgs.bash (pkgs.python3.withPackages (p: [p.bcrypt p.pyjwt p.cryptography])) pkgs.jq pkgs.shellcheck pkgs.actionlint pkgs.restic pkgs.rclone];
           src = lib.fileset.toSource {
             root = ../..;
             fileset = lib.fileset.unions [../../scripts ../../tests ../../.github ../../deployments];
