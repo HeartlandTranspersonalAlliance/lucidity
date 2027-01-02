@@ -52,9 +52,9 @@ request = lab["request"]
 prefix = "secret/data/secretspec/lucidity/production/"
 with tempfile.TemporaryDirectory() as tmp:
     private = dict(PATH=os.environ["PATH"], HOME=tmp, TMPDIR=tmp)
-    with lab["server"](Path(tmp) / "node", private) as (port, _, keys):
+    with lab["server"](Path(tmp) / "node", private) as (port, process, keys):
         owner = keys["root_token"]
-        request(port, "sys/mounts/secret", owner, {"type": "kv", "options": {"version": "2"}})
+        lab["mount_kv"](port, process, owner)
         for item in mapping.values():
             key = item["field"]
             assert item["target"] == prefix + key

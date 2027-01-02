@@ -19,6 +19,11 @@ FIXTURE = Path(__file__).with_name("secretspec.toml")
 SERVICES = {"alerts": "ALERTS_TOKEN", "matrix": "MATRIX_CLIENT_SECRET"}
 SNAPSHOT = "sys/storage/raft/snapshot"
 PREFIX = "secret/data/secretspec/lucidity-rehearsal/production/"
+KV_CONFIG = "secret/config"
+KV_UPGRADING = (
+    "Upgrading from non-versioned to versioned data. "
+    "This backend will be unavailable for a brief period and will resume service shortly."
+)
 LO = "127.0.0.1"
 
 
@@ -58,6 +63,11 @@ def request(port, route, token=None, data=None, *, denied=False):
         if denied:
             check(response.status == 403, f"{route} expected denial, received {response.status}")
             return
+        # KV v2 initializes asynchronously, even on a new mount. Only retry
+        # this read-only probe for the specific upgrade response.
+        if route == KV_CONFIG and data is None and response.status == 400:
+            if json.loads(body).get("errors") == [KV_UPGRADING]:
+                return None
         check(200 <= response.status < 300, f"{route} failed with status {response.status}")
         if route == SNAPSHOT:
             return body
@@ -84,6 +94,22 @@ def unseal(port, process, init):
     check(partial["sealed"] and partial["progress"] == 1, "Quorum was not enforced")
     check(not request(port, "sys/unseal", data={"key": second})["sealed"], "Unseal failed")
     wait_until(lambda: request(port, "sys/health"), process)
+
+
+def wait_for_kv(port, process, root):
+    def ready():
+        config = request(port, KV_CONFIG, root)
+        if config is None:
+            return False
+        check("max_versions" in config["data"], "Expected a KV v2 configuration")
+        return True
+
+    wait_until(ready, process)
+
+
+def mount_kv(port, process, root):
+    request(port, "sys/mounts/secret", root, {"type": "kv", "options": {"version": "2"}})
+    wait_for_kv(port, process, root)
 
 
 @contextmanager
@@ -154,9 +180,9 @@ def rehearse(work):
     env = {"HOME": str(work), "PATH": os.environ["PATH"], "TMPDIR": str(work)}
     (work / "secretspec.toml").write_bytes(FIXTURE.read_bytes())
     expected = {key: secrets.token_hex(32) for key in SERVICES.values()}
-    with server(work / "source", env) as (port, _, original):
+    with server(work / "source", env) as (port, process, original):
         root = original["root_token"]
-        request(port, "sys/mounts/secret", root, {"type": "kv", "options": {"version": "2"}})
+        mount_kv(port, process, root)
         for key, value in expected.items():
             request(port, PREFIX + key, root, {"data": {"value": value}})
         tokens = {role: grant(port, root, role, PREFIX + key) for role, key in SERVICES.items()}
@@ -173,6 +199,7 @@ def rehearse(work):
         request(port, SNAPSHOT + "-force", temporary["root_token"], snapshot.read_bytes())
         wait_until(lambda: request(port, "sys/seal-status")["sealed"], process)
         unseal(port, process, original)
+        wait_for_kv(port, process, root)
         print("PASS Restored a fresh Raft node and required two original unseal shares")
         verify_clients(port, tokens, expected, env)
         print("PASS Restored service values match and remain isolated")
