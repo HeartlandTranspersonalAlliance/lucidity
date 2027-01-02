@@ -66,4 +66,4 @@ The production inventory pins an [Ohio AMI candidate](tofu/README.md#initial-ohi
 | [scripts](scripts) and [tests](tests) | Operator CLI, runtime helpers, qualification and regression tests |
 | [workflows](.github/workflows) | Validation, builds, dependency proposals, infrastructure and approvals |
 
-Use `nix run .#write-flake` after editing flake-file declarations, then review `flake.nix` and `flake.lock`. Run `nix fmt` before submitting. NetBird packages remain available for future work. Production uses Nebula. Grafana, Loki, Alloy and OpenBao are optional and disabled by default.
+Use `nix run .#write-flake` after editing flake-file declarations, then review `flake.nix` and `flake.lock`. Run `nix fmt` before submitting. Production uses Nebula. The optional [NetBird runtime](docs/reference/netbird-runtime.md) and [dashboard package](docs/reference/netbird-dashboard.md) remain separate from both host configurations. Grafana, Loki, Alloy and OpenBao are optional and disabled by default.
