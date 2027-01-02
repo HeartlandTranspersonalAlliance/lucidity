@@ -10,7 +10,7 @@ const guild_id = "100000000000000001", id = "100000000000000002", other = "10000
 const space = "!test_space", room = "!test_room", privateRoom = "!private:test.heartlandta.org"
 const unrelated = "!unrelated", dm = "!owner_dm"
 const owner = "@dale:test.heartlandta.org", bot = "@_ooye_bot:test.heartlandta.org"
-const guild = {id: guild_id, owner_id: "100000000000000004", roles: [{id: guild_id, permissions: "3072"}]}
+const guild = {id: guild_id, owner_id: "100000000000000004", features: [], roles: [{id: guild_id, permissions: "3072"}]}
 const channel = {id, guild_id, name: "chat", type: 0, permission_overwrites: []}
 const discord = {channels: new Map([[id, channel]]), guilds: new Map([[guild_id, guild]])}
 const routes = {}, listeners = {}, joined = []
@@ -70,7 +70,8 @@ let loginURL
 const api = {
   async getEvent(roomID, eventID) {
     if (eventID === "$missing") throw Error("Not found")
-    return {room_id: eventID === "$here" ? roomID : unrelated, event_id: eventID}
+    return {room_id: eventID === "$other" ? unrelated : roomID, event_id: eventID,
+      sender: owner, type: "m.room.message", content: {msgtype: "m.text", body: "Local quote"}}
   },
   async joinRoom(target) { joined.push(target) },
   async getInviteState(target) { return {name: "Named", type: target === space ? "m.space" : null} },
@@ -80,7 +81,7 @@ const api = {
     assert.equal(loginURL, undefined)
     loginURL = new URL(content.body.match(/https:\/\/[^\s]+/)[0])
   },
-  async getStateEvent(target, type) { return state[target][type] || null },
+  async getStateEvent(target, type) { return type === "m.room.member" ? {displayname: "Tester"} : state[target][type] || null },
   async getStateEventOuter(target, type) { return {sender: owner, content: state[target][type]} },
   async getAllState(target) {
     const events = Object.entries(state[target]).map(([type, content]) => ({type, sender: owner, state_key: "", content}))
@@ -244,12 +245,23 @@ async function visit(path, body) {
   const outgoing = () => policy.matrix(msg, bot, context)
   const incoming = () => policy.relay(context, id, false)
   assert.ok(await outgoing() && await incoming())
-  for (const event_id of ["$here", "$other", "$missing", "invalid"]) {
+  const mappedID = "100000000000000006", foreignID = "100000000000000007"
+  function record(message, event, target) {
+    db.prepare("INSERT INTO message_room SELECT ?, historical_room_index FROM historical_channel_room WHERE room_id = ?").run(message, target)
+    db.prepare("INSERT INTO event_message (event_id, message_id, event_type, event_subtype, part, reaction_part, source) VALUES (?, ?, 'm.room.message', 'm.text', 0, 0, 0)").run(event, message)
+  }
+  record(mappedID, "$here", room)
+  record("100000000000000008", "$other", room)
+  record("100000000000000009", "$missing", room)
+  db.prepare("INSERT INTO channel_room (channel_id, room_id, name, guild_id) VALUES (?, ?, 'test', ?)").run(rehearsal, privateRoom, guild_id)
+  db.prepare("INSERT INTO historical_channel_room (reference_channel_id, room_id, upgraded_timestamp) VALUES (?, ?, 0)").run(rehearsal, privateRoom)
+  record(foreignID, "$private", privateRoom)
+  for (const event_id of ["$here", "$other", "$missing", "$private", "$old", "invalid"]) {
     const related = [
       {type: "m.reaction", content: {"m.relates_to": {rel_type: "m.annotation", key: "✅", event_id}}},
       {type: "m.room.redaction", redacts: event_id},
       {type: "m.room.redaction", content: {redacts: event_id}},
-      {content: {"m.relates_to": {rel_type: "m.replace", event_id}}},
+      {content: {"m.relates_to": {rel_type: "m.replace", event_id}, "m.new_content": {body: "Edit"}}},
       {content: {"m.relates_to": {"m.in_reply_to": {event_id}}}},
       {content: {"m.new_content": {"m.relates_to": {"m.in_reply_to": {event_id}}}}}
     ]
@@ -257,6 +269,54 @@ async function visit(path, body) {
       assert.equal(await policy.matrix({...msg, ...change}, bot, context), event_id === "$here")
     }
   }
+  const reactionHash = deps.utils.getEventIDHash("$react")
+  db.prepare("INSERT INTO reaction (hashed_event_id, message_id, encoded_emoji) VALUES (?, ?, 'X')").run(reactionHash, mappedID)
+  assert.ok(await policy.matrix({...msg, type: "m.room.redaction", redacts: "$react"}, bot, context))
+  const packet = (t, fields) => policy.packet(db, {t, d: {guild_id, channel_id: id, ...fields}})
+  assert.ok(packet("MESSAGE_CREATE", {type: 0, attachments: [{}]}))
+  assert.ok(!packet("MESSAGE_CREATE", {type: 0, backfill: true}))
+  assert.ok(!packet("MESSAGE_CREATE", {type: 0, message_reference: {type: 1}}))
+  assert.ok(!packet("MESSAGE_CREATE", {type: 0, message_snapshots: [{message: {content: "Private"}}]}))
+  assert.ok(!packet("MESSAGE_CREATE", {type: 0, flags: 2}))
+  for (const target of [id, mappedID, foreignID]) {
+    assert.equal(packet("MESSAGE_UPDATE", {id: target, content: "Edit"}), target === mappedID)
+    assert.equal(packet("MESSAGE_REACTION_ADD", {message_id: target}), target === mappedID)
+  }
+  deps["matrix/file"] = {uploadDiscordFileToMxc: async () => "mxc://example.org/file"}
+  deps["web/routes/letter-avatar"] = {getLetterAvatarURL: () => ""}
+  deps["d2m/actions/retrigger"] = {waitForEvent: async () => true}
+  const {messageToEvent} = app("./src/d2m/converters/message-to-event")
+  const {eventToMessage} = app("./src/m2d/converters/event-to-message")
+  const cdn = "https://cdn.discordapp.com/attachments/" + rehearsal + "/" + foreignID + "/private.txt"
+  const [links] = await messageToEvent({type: 0, guild_id, channel_id: id, embeds: [],
+    content: "<#" + rehearsal + "> https://discord.com/channels/" + guild_id + "/" + rehearsal + "/" + foreignID + " " + cdn}, guild, {}, {api})
+  assert.equal(links.body, "#other-channel [unavailable message] [unavailable attachment]")
+  const [file] = await messageToEvent({type: 0, guild_id, channel_id: id, embeds: [],
+    attachments: [{content_type: "text/plain", filename: "test.txt", size: 71, url: "https://example.org/file"}]}, guild, {}, {api})
+  assert.equal(file.url, "mxc://example.org/file")
+  for (const message_id of [id, mappedID, foreignID]) {
+    const [reply] = await messageToEvent({type: 19, channel_id: id, guild_id, content: "New only", embeds: [],
+      mention_everyone: true, referenced_message: {content: "Private"},
+      message_reference: {channel_id: id, message_id}}, guild, {}, {api})
+    assert.equal(reply.body, "New only")
+    assert.deepEqual(reply["m.mentions"], {})
+    assert.equal(reply["m.relates_to"]?.["m.in_reply_to"].event_id, message_id === mappedID ? "$here" : undefined)
+  }
+  const toDiscord = content => eventToMessage({...msg, content}, guild, channel, {api})
+  const replyTo = event_id => ({"m.in_reply_to": {event_id}})
+  const text = {msgtype: "m.text", body: "New only"}
+  const cross = await toDiscord({...text, body: "https://matrix.to/#/" + privateRoom + "/$private"})
+  assert.doesNotMatch(cross.messagesToSend[0].content, /private|discord\.com/)
+  const quote = await toDiscord({...text, body: "> Private\n\nNew only", "m.relates_to": replyTo("$here")})
+  assert.match(quote.messagesToSend[0].content, /Local quote\nNew only/)
+  const edit = {...text, "m.relates_to": {rel_type: "m.replace", event_id: "$here"}, "m.new_content": text}
+  assert.equal((await toDiscord(edit)).messagesToEdit[0].id, mappedID)
+  const read = api.getEvent
+  api.getEvent = async (...args) => ({...await read(...args), content: {"m.relates_to": replyTo("$private")}})
+  await assert.rejects(toDiscord(structuredClone(edit)), /Unmapped reply/)
+  api.getEvent = read
+  const attachment = await toDiscord({msgtype: "m.file", body: "test.txt", info: {size: 71}, url: "mxc://example.org/file"})
+  assert.equal(attachment.messagesToSend[0].pendingFiles[0].name, "test.txt")
   assert.equal(await empty.relay(context, id, false), false)
   const updateSpace = db.prepare("UPDATE guild_space SET space_id = ?")
   updateSpace.run(unrelated)
@@ -264,12 +324,12 @@ async function visit(path, body) {
   assert.equal(await outgoing(), false)
   await assert.rejects(deps["d2m/actions/create-space"].ensureSpace(guild))
   updateSpace.run(space)
-  const updateRoom = db.prepare("UPDATE channel_room SET room_id = ?")
-  updateRoom.run("!topicA1")
+  const updateRoom = db.prepare("UPDATE channel_room SET room_id = ? WHERE channel_id = ?")
+  updateRoom.run("!topicA1", id)
   assert.equal(await incoming(), false)
   assert.equal(await policy.matrix({...msg, room_id: "!topicA1"}, bot, context), false)
   await assert.rejects(rooms.ensureRoom(id))
-  updateRoom.run(room)
+  updateRoom.run(room, id)
   state[room]["m.room.guest_access"].guest_access = "can_join"
   assert.equal(await incoming(), false)
   assert.equal(await outgoing(), false)
@@ -305,7 +365,6 @@ async function visit(path, body) {
     type: "m.room.member", state_key, content: {membership: "join"}
   })))
   state[privateRoom] = structuredClone(state[room])
-  db.prepare("INSERT INTO channel_room (channel_id, room_id, name, guild_id) VALUES (?, ?, 'test', ?)").run(rehearsal, privateRoom, guild_id)
   const sendTest = () => policy.matrix({...msg, room_id: privateRoom}, bot, context)
   assert.equal(await sendTest(), false)
   await policy.protect(api, privateRoom, space, "private_test", true)

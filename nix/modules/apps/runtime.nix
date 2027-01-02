@@ -192,19 +192,7 @@ in {
         }
         // lib.optionalAttrs a.cache {REDIS_SOCKET = "/run/redis-${name}/redis.sock";};
       preStart = lib.optionalString (name == "ooye") ''
-        if ! ${lib.getExe pkgs.jq} -e '
-          (.guild_id | type == "string" and test("^[0-9]{17,20}$"))
-          and (.space_id | type == "string" and startswith("!"))
-          and (.channels | type == "object")
-          and (.rooms | type == "object")
-          and ((.rooms | keys) == (.channels | keys))
-          and (.channels | keys | all(test("^[0-9]{17,20}$")))
-          and (.channels | all(. == "chat" or . == "read_only" or . == "private_test"))
-          and (.rooms | all(type == "string" and startswith("!")))
-          and ([.rooms[]] | length == (unique | length))
-          and (.space_id as $s | .rooms | all(. != $s))
-          and (if (.channels | any(. == "private_test")) then (.channels | length) == 1 else true end)
-        ' "$CREDENTIALS_DIRECTORY/policy" >/dev/null 2>&1; then
+        if ! ${lib.getExe pkgs.jq} -ef ${../../../scripts/ooye-policy.jq} "$CREDENTIALS_DIRECTORY/policy" >/dev/null 2>&1; then
           echo "Invalid or ambiguous OOYE pairing policy" >&2
           exit 1
         fi
