@@ -162,6 +162,35 @@ the app.
    configuration, verify local health and TLS via SSM, then request a separate
    `edge` plan and approval to add the new DNS record.
 
+### Adopt the existing Matrix SSO secret
+
+The operator tooling includes [the root import](matrix-sso.tf) when the
+runtime contract references `lucidity/production/matrix-sso`. At `edge`,
+OpenTofu looks up its generated ARN by name using metadata only. The
+existing secret must match the declared storage key, tags and other metadata.
+Stop on any mismatch. No version or payload belongs in the plan.
+
+For this one-time adoption, a short-lived operator can scope the plan to the
+host policy and its dependencies. Use the same reviewed checkout, state
+configuration and nonsecret identifiers as above. The target excludes
+Cloudflare records. Keep the normal qualification checks, including a
+[single-commit OOYE exception](../docs/operations.md#single-commit-ooye-exception)
+only if separately approved.
+
+```sh
+TF_CLI_ARGS_plan='-target=module.deployment.aws_iam_role_policy.host' \
+  nix run .#lucidity -- infra plan production edge
+cat .lucidity/plan/summary.json
+```
+
+Expect an import of `module.deployment.aws_secretsmanager_secret.runtime["matrix-sso"]`
+and only the addition of its ARN to the host's existing TLS-only read grant.
+The plan guard rejects unrelated writes during adoption. After review,
+use `nix run .#lucidity -- infra apply production edge` with the exact saved
+plan. CI has no permission to change the host policy. Verify a full, untargeted
+edge plan through the normal read-only planning workflow afterward. The
+declaration is inert once the resource is in state.
+
 ## Private bootstrap and cutover
 
 1. Populate the empty Secrets Manager containers under `lucidity/production/`

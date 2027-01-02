@@ -41,7 +41,7 @@
             add_header Strict-Transport-Security "max-age=31536000" always;
             add_header X-Content-Type-Options nosniff always;
             add_header Referrer-Policy ${
-              if name == "dashboard"
+              if name == "dashboard" || (name == "continuwuity" && production && (deployment.matrix_sso_enabled or false))
               then "no-referrer"
               else "strict-origin-when-cross-origin"
             } always;
@@ -56,6 +56,10 @@
             if (-f /run/lucidity-matrix-v22/public) { set $matrix_closed 0; }
             set $matrix_probe "$realip_remote_addr:$request_method:$uri";
             if ($matrix_probe ~ "^(127[.]0[.]0[.]1|::1):GET:/_matrix/(client/versions|federation/v1/version|key/v2/server)$") { set $matrix_closed 0; }
+            ${lib.optionalString (deployment.matrix_sso_enabled or false) ''
+              # Let the local authentication preflight run before the gate opens.
+              if ($matrix_probe ~ "^(127[.]0[.]0[.]1|::1):GET:/_auth/([.]well-known/openid-configuration|keys)$") { set $matrix_closed 0; }
+            ''}
             if ($matrix_closed) { return 503; }
           '';
       }

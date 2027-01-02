@@ -87,3 +87,24 @@ Restic stages the active directory by basename. Restore `.backup-stage/continuwu
 Quarantine traffic first. Confirm the exact device IDs, snapshots, KMS grants, availability zone and retained data. A missing data mount blocks normal operation. Recover it before starting workloads. Never format a volume that may contain state. The fixed bootstrap document refuses unexpected filesystems.
 
 Prefer repairing the existing instance. For a lost volume, restore to a new encrypted disk while preserving the original, then review the infrastructure mapping, bootstrap coordinates and device identity together. A replacement host requires separately authorized retirement of the previous instance before creation. Normal plans deliberately reject replacement. Reuse the EIP only after confirming the recovered system is authoritative. Use the reviewed vendor AMI, restore persistent data and release history, compare the sequence floor against the latest verified channel, and approve a new sequence for any required rollback. Do not replay an old channel or reset the journal to bypass verification. Check reboot persistence and complete the application recovery checks before restoring DNS.
+
+## Matrix sign-in recovery
+
+The application backup includes `matrix-sso` whenever delegated login is active. The broker stops after Matrix and restarts before it. Restore the broker database and the matching Matrix database from the same snapshot. Escrow broker credentials, the private recovery password and operator access separately. Verify them without printing secrets. Local emergency login works during a Google outage but requires a working broker, a valid certificate and the designated Nebula peer. Maintain independent host recovery.
+
+An empty or replacement database must never grant an unclaimed username administrator privileges. No additional grant is active initially. Reserve the local emergency identity, link it privately to the fixed Dex local subject, and verify its exact Matrix ID, empty room membership and 403 from the homeserver admin endpoint. Stop if asked to choose a username. Preserve the existing owner and administrator room. After confirming the private login, a root operator can record the approved database instance. Run this once with the verified database mounted and no pending restore.
+
+```bash
+set -euo pipefail
+umask 077
+approval=/var/lib/lucidity/matrix-recovery-approved
+test ! -e "$approval" && test ! -L "$approval"
+binding=$(lucidity-matrix-recovery fingerprint)
+[[ $binding =~ ^[a-f0-9]{64}$ ]]
+( set -C && printf '%s\n' "$binding" > "$approval" )
+systemctl restart continuwuity.service
+```
+
+The binding includes the account, connector identity, RocksDB UUID and filesystem object identities. It is a restart guard. It cannot prove ownership or detect an in-place data rewind. A stale approval prevents startup. Verify the separate administrator can now access the homeserver admin endpoint with HTTP 200, the original owner retains access and ordinary users remain unprivileged. The explicit grant gives no room membership or room history.
+
+Before any restore, account unlink, identity change or rollback, withdraw both the public login marker and the private approval. Restart Matrix to remove the explicit grant and check for 403. Verify the original operator still has access. Never restore the approval files from an old image. Repeat reservation and login checks before approving access again. A software rollback alone cannot reverse OIDC bindings. Follow [Continuwuity's delegated authentication guidance](https://github.com/continuwuity/continuwuity/blob/v26.11.1/docs/authentication/oidc.mdx) for accounts already linked. Restore a cold copy only in the controlled no-write window. Preserve later messages and resolve identity changes separately once writes resume.

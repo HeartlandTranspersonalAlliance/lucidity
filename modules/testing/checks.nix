@@ -21,6 +21,11 @@
   hooks = system: (builtins.head system.services.prometheus.alertmanager.configuration.receivers).webhook_configs;
   alerts = production.services.prometheus.alertmanager.configuration;
   matrixEnabled = production.lucidity.deployment.matrix_alerts_enabled or false;
+  productionSources = (builtins.fromJSON production.environment.etc."lucidity/backup.json".text).sources;
+  ssoSource = {
+    unit = "lucidity-matrix-sso.service";
+    statePath = "/srv/lucidity/matrix-sso";
+  };
   capacityReceiver =
     if matrixEnabled
     then "matrix-capacity"
@@ -47,16 +52,13 @@ in {
           amtool config routes test --config.file="$config" --verify.receivers=ntfy alertname=LowDisk
           touch "$out"
         '';
-      matrix-login = let
-        python = pkgs.python3.withPackages (p: [p.bcrypt p.cryptography p.pyjwt p.pyyaml]);
-      in
-        pkgs.runCommand "lucidity-matrix-login-rehearsal" {} ''
-          ${python}/bin/python3 -I -B ${../../tests/matrix-sso}/verify.py \
-            ${pkgs.dex-oidc}/bin/dex ${pkgs.nginx}/bin/nginx
-          touch "$out"
-        '';
+      matrix-login = import ../../tests/matrix-sso/check.nix {inherit lib pkgs host test;};
       platform-vm = import ../../tests/platform-vm.nix {inherit pkgs localModule;};
       platform = assert production.services.amazon-ssm-agent.enable;
+      assert lib.elem ssoSource productionSources == (production.lucidity.deployment.matrix_sso_enabled or false);
+      assert !(production.lucidity.deployment.matrix_sso_enabled or false)
+      || lib.filter (unit: unit == "continuwuity.service" || unit == ssoSource.unit) (map (source: source.unit) productionSources) == ["continuwuity.service" ssoSource.unit];
+      assert !(lib.elem ssoSource (builtins.fromJSON test.environment.etc."lucidity/backup.json".text).sources);
       assert lib.elem "veth*" production.networking.dhcpcd.denyInterfaces;
       assert production.networking.firewall.allowedTCPPorts == [];
       assert production.services.openssh.settings.PermitRootLogin == "no";

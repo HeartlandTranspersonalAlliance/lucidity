@@ -21,18 +21,18 @@ import bcrypt
 import jwt
 import yaml
 
-ROOT = Path(__file__).resolve().parent
+ROOT = Path(__file__).resolve().parents[2] / 'nix/matrix-sso'
 PUBLIC = '127.0.0.1'
 PRIVATE = '127.0.0.2'
 CLIENT = 'lucidity-matrix'
 ORIGIN = 'https://matrix.heartlandta.org'
 RETURN_PATH = '/_continuwuity/oidc/complete'
 DOMAINS = ['psychedelickc.org', 'heartlandta.org', 'safejourneysanctum.org']
-EMERGENCY = 'recovery-01@example.invalid'
+EMERGENCY = 'emergency-admin@heartlandta.org'
 
 
 def config():
-    c = yaml.safe_load((ROOT / 'dex.example.yaml').read_text())
+    c = yaml.safe_load((ROOT / 'dex.yaml').read_text())
     assert c['issuer'] == ORIGIN + '/_auth'
     assert c['web']['http'] == '127.0.0.1:5556'
     assert c['connectors'] == [dict(type='google', id='google', name='Google', config=dict(
@@ -45,7 +45,8 @@ def config():
     p = c['staticPasswords'][0]
     assert p['email'] == EMERGENCY and p['hashFromEnv'] == 'MATRIX_RECOVERY_BCRYPT'
     assert not p['emailVerified'] and 'groups' not in p and 'hash' not in p
-    assert c['storage']['type'] == 'sqlite3'
+    assert p['username'] == 'emergency-admin' and p['userID'] == '1475999a-5ce3-44c8-af13-6953bf8d0ec6'
+    assert c['storage'] == dict(type='sqlite3', config=dict(file='/srv/lucidity/matrix-sso/identity.db'))
     assert c['oauth2']['grantTypes'] == ['authorization_code']
     assert not {'telemetry', 'grpc'} & c.keys()
     return c
@@ -109,8 +110,10 @@ def rehearse(tmp, dex, nginx, matrix):
                MATRIX_BROKER_CLIENT_SECRET=secret,
                MATRIX_RECOVERY_BCRYPT=bcrypt.hashpw(password.encode(), bcrypt.gensalt(12)).decode(),
                HTTP_PROXY='http://127.0.0.1:1', HTTPS_PROXY='http://127.0.0.1:1')
-    maps = (ROOT / 'routes.http.conf').read_text().replace('192.0.2.10/32', PRIVATE + '/32')
+    maps = (ROOT / 'routes.http.conf').read_text().replace('100.96.0.10/32', PRIVATE + '/32')
     routes = (ROOT / 'routes.server.conf').read_text().replace('127.0.0.1:5556', c['web']['http'])
+    marker = tmp / 'matrix-sso-public'
+    gate = (ROOT / 'gate.conf').read_text().replace('/srv/lucidity/.matrix-sso-public', str(marker))
     ng = tmp / 'nginx.conf'
     ng.write_text(f"""pid nginx.pid;
 master_process off;
@@ -128,8 +131,11 @@ http {{
     server {{
         listen 127.0.0.1:{port};
         server_name 127.0.0.1;
-        {routes}
-        location / {{ return 404; }}
+        location ^~ /_auth/ {{
+            {gate}
+            {routes}
+        }}
+        location / {{ {gate} return 404; }}
     }}
 }}
 """)
@@ -138,7 +144,7 @@ http {{
         target = urlsplit(urljoin(origin, url))
         assert target.scheme == 'http' and target.netloc == f'{PUBLIC}:{port}'
         conn = http.client.HTTPConnection(PUBLIC, port, timeout=4,
-                                          source_address=(PRIVATE if private else PUBLIC, 0))
+                                          source_address=(PRIVATE if private else '127.0.0.3', 0))
         headers = {'X-Forwarded-For': PRIVATE, 'CF-Connecting-IP': PRIVATE}
         if token:
             headers['Authorization'] = 'Basic ' + base64.b64encode(f'{CLIENT}:{secret}'.encode()).decode()
@@ -195,7 +201,7 @@ http {{
             assert urljoin(form, action) == form
             if negatives:
                 assert 'Back to sign in' in markup
-                for name, candidate in [('recovery-01', password), ('uninvited@example.invalid', password),
+                for name, candidate in [('emergency-admin', password), ('uninvited@example.invalid', password),
                                         (EMERGENCY, 'invalid')]:
                     rejected = request(form, 401, private=True, form=dict(login=name, password=candidate))
                     assert 'role="alert"' in rejected and password not in rejected
@@ -249,12 +255,6 @@ db_cache_capacity_mb = 64
 log = "warn"
 [global.well_known]
 client = "{origin}"
-[global.oauth.oidc]
-discovery_url = "{issuer}"
-client_id = "{CLIENT}"
-client_secret_file = "{keyfile}"
-prompt_for_localpart = true
-provider_name = "Google Workspace"
 """)
         # Create the ordinary account first, before recovery. Reuse its legacy
         # session to check actual admin access before and after linking.
@@ -264,13 +264,10 @@ provider_name = "Google Workspace"
         child_env = {'HOME': str(tmp), 'TMPDIR': str(tmp)}
         api = '/_matrix/client/v3/'
         admin = '/_continuwuity/admin/rooms/list'
-        matrix_config = cfg.read_text()
-        base, oidc = matrix_config.split('[global.oauth.oidc]')
+        base = cfg.read_text()
 
-        def write_config(extra='', delegated=True):
+        def write_config(extra):
             text = base.replace('[global]', '[global]\nadmins_from_room = false\n' + extra)
-            if delegated:
-                text += '[global.oauth.oidc]' + oidc
             new = cfg.with_suffix('.new')
             new.write_text(text)
             new.replace(cfg)
@@ -290,7 +287,7 @@ provider_name = "Google Workspace"
 
         def seed():
             commands = [f'users create {name} {value}' for name, value in old.items()]
-            write_config('admin_execute = ' + json.dumps(commands), delegated=False)
+            write_config('admin_execute = ' + json.dumps(commands))
             devices = {}
             with server(cmd, child_env, hs_port):
                 for name in names:
@@ -310,6 +307,15 @@ provider_name = "Google Workspace"
             return tuple(call(admin, token=devices[name])[0] for name in names)
 
         devices = seed()
+        # Match the container environment and private client-secret mount.
+        child_env.update(
+            CONTINUWUITY_OAUTH__OIDC__DISCOVERY_URL=issuer,
+            CONTINUWUITY_OAUTH__OIDC__CLIENT_ID=CLIENT,
+            CONTINUWUITY_OAUTH__OIDC__CLIENT_SECRET_FILE=str(keyfile),
+            CONTINUWUITY_OAUTH__OIDC__PROMPT_FOR_LOCALPART='true',
+            CONTINUWUITY_OAUTH__OIDC__PROVIDER_NAME='Google Workspace',
+            CONTINUWUITY_LOG='warn,conduwuit_service::oidc=off,conduwuit_web=off',
+        )
         write_config('admins_list = ["@recovery:example.invalid"]')
         cookies = SimpleCookie()
 
@@ -356,6 +362,8 @@ provider_name = "Google Workspace"
             return complete
 
         with server(cmd, child_env, hs_port):
+            status, markup = call('/_continuwuity/account/login')
+            assert status == 200 and b'Continue with Google Workspace' in markup, status
             active = permissions(devices)
             assert active == (403, 200, 403), active
             url = authorize()
@@ -383,6 +391,14 @@ provider_name = "Google Workspace"
             discovery = json.loads(request(issuer + '/.well-known/openid-configuration'))
             assert discovery['issuer'] == issuer and discovery['authorization_endpoint'] == issuer + '/auth'
             assert discovery['grant_types_supported'] == ['authorization_code']
+            request(issuer + '/auth', 503)
+            request(issuer + '/auth/local/login', 503)
+            request(origin + '/_continuwuity/account/login', 503)
+            request(origin + RETURN_PATH, 503)
+            request(origin + '/_matrix/client/versions', 404)
+            request(issuer + '/theme/styles.css', private=True)
+            request(issuer + '/keys')
+            marker.touch()
             assert request(issuer + '/theme/styles.css').find('.google') >= 0
             assert '<svg' in request(issuer + '/static/img/google-icon.svg')
             for path in ('/auth/local', '/auth/local/login', '/auth/local/login/', '/auth/%6cocal',
@@ -397,6 +413,9 @@ provider_name = "Google Workspace"
             print('PASS  Mock callback and private login, bcrypt denials, PKCE and distinct signed identities')
             if matrix:
                 homeserver(matrix)
+            marker.unlink()
+            request(issuer + '/auth', 503)
+            marker.touch()
         # Reboot Dex against the same SQLite file with a deliberately offline local IdP.
         c['connectors'] = [dict(id='google', name='Google', type='oidc', config=dict(
             issuer=origin + '/unavailable', clientID='offline', clientSecret='offline',

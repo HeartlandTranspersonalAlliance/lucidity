@@ -123,6 +123,27 @@ run "edge" {
   }
 }
 
+run "matrix_sso_runtime" {
+  command = plan
+  variables {
+    stage           = "edge"
+    runtime_secrets = ["lucidity/production/matrix-sso", "lucidity/production/matrix"]
+  }
+  assert {
+    condition = (
+      length(aws_secretsmanager_secret.runtime) == 9 &&
+      aws_secretsmanager_secret.runtime["matrix-sso"].name == "lucidity/production/matrix-sso" &&
+      aws_secretsmanager_secret.runtime["matrix-sso"].kms_key_id == aws_kms_key.storage.arn &&
+      anytrue([for statement in jsondecode(aws_iam_role_policy.host.policy).Statement :
+        try(contains(statement.Resource, aws_secretsmanager_secret.runtime["matrix-sso"].arn) &&
+          statement.Condition.Bool["aws:SecureTransport"] == "true" &&
+        toset(statement.Action) == toset(["secretsmanager:DescribeSecret", "secretsmanager:GetSecretValue"]), false)
+      ])
+    )
+    error_message = "Matrix SSO must add only its named container and join the host's existing TLS-only read grant."
+  }
+}
+
 run "quarantine" {
   command = plan
   variables {

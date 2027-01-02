@@ -37,6 +37,9 @@ in {
       } ''
         jq -e '.module.deployment.source == "./modules/deployment" and .terraform.backend.s3 == {}' ${infra}
         jq -e '.module.deployment.dns | (has("ooye") | not) and (to_entries | all(.value != "${host.deployment.dns.bridge}"))' ${infra}
+        ${lib.optionalString (host.deployment.matrix_sso_enabled or false) ''
+          jq -e '.module.deployment.runtime_secrets | map(select(. == "lucidity/production/matrix-sso")) | length == 1' ${infra}
+        ''}
         ${lib.optionalString (host.deployment.dns ? dashboard) ''
           jq -e '.module.deployment.dns.dashboard == "${host.deployment.dns.dashboard}"' ${infra}
         ''}

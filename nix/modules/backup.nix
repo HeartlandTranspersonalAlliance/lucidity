@@ -18,6 +18,12 @@ in {
     environment = cfg.environment;
     sources =
       map (name: {inherit (units.${name}) unit statePath;}) order
+      # Copy the broker after the homeserver. The reverse restart order
+      # makes discovery available before Matrix starts again.
+      ++ lib.optional (prod && (cfg.deployment.matrix_sso_enabled or false)) {
+        unit = "lucidity-matrix-sso.service";
+        statePath = "/srv/lucidity/matrix-sso";
+      }
       ++ [
         {
           unit = "ntfy-sh.service";
