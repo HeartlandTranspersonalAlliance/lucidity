@@ -22,7 +22,7 @@ const matrixID = id => typeof id === "string" && /^![^\s#?]+$/.test(id)
 const space = id => guild(config.guild_id) && matrixID(id) && id === config.space_id
 function pair(channel, room, root = config.space_id) {
   return space(root) && snowflake(channel) && matrixID(room) && room !== root &&
-    ["chat", "read_only", "private_test"].includes(config.channels?.[channel]) &&
+    ["chat", "read_only", "private_test", "announcement"].includes(config.channels?.[channel]) &&
     room === config.rooms?.[channel] && Object.values(config.rooms).filter(id => id === room).length === 1
 }
 const target = room => space(room) || Object.keys(config.rooms || {}).some(channel => pair(channel, room))
@@ -70,11 +70,23 @@ function mode(discord, id) {
   const bits = require("./discord/utils").getPermissions(g.id, [], g.roles, undefined, c.permission_overwrites)
   if (approved === "private_test") return !(bits & perms.ViewChannel) && privateTest(discord, g, c) ? approved : undefined
   if (!(bits & perms.ViewChannel)) return
-  if (c.type === 5 || g.rules_channel_id === id || !(bits & perms.SendMessages)) return "read_only"
+  if (g.rules_channel_id === id || !(bits & perms.SendMessages)) return "read_only"
+  // Only a specifically paired announcement channel can opt into writes.
+  // Check the bot's own overwrite even when it has an existing webhook.
+  if (approved === "announcement") {
+    const bot = discord.user?.id
+    if (c.type !== 5 || !snowflake(bot)) return "read_only"
+    const grants = c.permission_overwrites.filter(o => o.type === 1 && o.id === bot)
+    const required = perms.ViewChannel | perms.SendMessages | perms.ManageWebhooks
+    if (grants.length !== 1 || (BigInt(grants[0].allow) & required) !== required ||
+        (BigInt(grants[0].deny) & required)) return "read_only"
+    return approved
+  }
+  if (c.type === 5) return "read_only"
   return approved
 }
 
-const writable = (discord, id) => ["chat", "private_test"].includes(mode(discord, id))
+const writable = (discord, id) => ["chat", "private_test", "announcement"].includes(mode(discord, id))
 
 // Coalesce concurrent validations only. Never retain an authorization result
 // between events or trust an expired positive cache after permissions change.
