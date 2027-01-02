@@ -128,13 +128,15 @@ async function visit(path, body) {
   assert.equal(empty.mode(discord, id), undefined)
   delete require.cache[app.resolve("./src/lucidity.cjs")]
   const rehearsal = "100000000000000005"
-  const channels = {[id]: "chat", [other]: "read_only", [rehearsal]: "private_test"}
+  const news = "100000000000000010", newsRoom = "!topicA2"
+  const channels = {[id]: "chat", [other]: "read_only", [rehearsal]: "private_test", [news]: "announcement"}
   for (const incomplete of [{guild_id, channels}, {guild_id, channels, space_id: space, rooms: {[id]: room, [other]: room}}]) {
     process.env.LUCIDITY_OOYE_POLICY = JSON.stringify(incomplete)
     assert.equal(app("./src/lucidity.cjs").target(room), false)
     delete require.cache[app.resolve("./src/lucidity.cjs")]
   }
-  process.env.LUCIDITY_OOYE_POLICY = JSON.stringify({guild_id, channels, space_id: space, rooms: {[id]: room, [other]: "!topicA1", [rehearsal]: privateRoom}})
+  process.env.LUCIDITY_OOYE_POLICY = JSON.stringify({guild_id, channels, space_id: space, retain_private_test: true,
+    rooms: {[id]: room, [other]: "!topicA1", [rehearsal]: privateRoom, [news]: newsRoom}})
   const policy = app("./src/lucidity.cjs")
   const original = app("./src/matrix/api")
   Object.assign(api, {getFullHierarchy: original.getFullHierarchy, generateFullHierarchy: original.generateFullHierarchy, usePrivateChat: original.usePrivateChat})
@@ -170,6 +172,10 @@ async function visit(path, body) {
   }
   channel.type = 5
   assert.equal(policy.mode(discord, id), "read_only")
+  const grant = {id: discord.user.id, type: 1, allow: "536972352", deny: "0"}
+  channel.permission_overwrites = [grant]
+  assert.equal(policy.mode(discord, id), "read_only") // generic chat never opts into announcements
+  channel.permission_overwrites = []
   channel.type = 0
   guild.rules_channel_id = id
   assert.equal(policy.mode(discord, id), "read_only")
@@ -180,6 +186,29 @@ async function visit(path, body) {
   channel.guild_id = other
   assert.equal(policy.mode(discord, id), undefined)
   channel.guild_id = guild_id
+
+  const announcement = {...channel, id: news, type: 5, name: "news"}
+  discord.channels.set(news, announcement)
+  for (const overrides of [
+    [], [grant, grant], [{...grant, deny: "2048"}], [{...grant, type: 0}], [{...grant, id: guild.owner_id}],
+    ...[1024n, 2048n, 536870912n].map(bit => [{...grant, allow: String(BigInt(grant.allow) & ~bit)}])
+  ]) {
+    announcement.permission_overwrites = overrides
+    assert.equal(policy.mode(discord, news), "read_only")
+    assert.equal(policy.writable(discord, news), false)
+  }
+  announcement.permission_overwrites = [grant]
+  guild.rules_channel_id = news
+  assert.equal(policy.mode(discord, news), "read_only")
+  delete guild.rules_channel_id
+  announcement.type = 0
+  assert.equal(policy.writable(discord, news), false)
+  announcement.type = 5
+  announcement.permission_overwrites.push({id: guild_id, type: 0, deny: "1024", allow: "0"})
+  assert.equal(policy.mode(discord, news), undefined)
+  announcement.permission_overwrites.pop()
+  assert.equal(policy.mode(discord, news), "announcement")
+  assert.ok(policy.writable(discord, news))
 
   deps["web-utils"] = app("./src/web/web-utils")
   deps["matrix/api"] = api
@@ -356,6 +385,57 @@ async function visit(path, body) {
   assert.equal(state[room]["m.room.power_levels"].events["m.reaction"], 0)
   assert.ok(await incoming())
   await assert.rejects(webhook.sendMessageWithWebhook(id, data))
+
+  // Link a pre-existing moderator-only room. The exception permits relay
+  // without changing who can write, read history, or join the room.
+  state[newsRoom] = structuredClone(state[room])
+  state[newsRoom]["m.room.power_levels"].users[owner] = 50
+  const before = structuredClone(state[newsRoom])
+  await invite(newsRoom)
+  await visit("/api/link", {guild_id, discord: news, matrix: newsRoom})
+  assert.deepEqual(state[newsRoom], before)
+  const post = {...msg, room_id: newsRoom, event_id: "$news", content: text}
+  assert.ok(await policy.matrix(post, bot, context))
+  deps["channel-webhook"] = webhook
+  deps["converters/event-to-message"] = {eventToMessage}
+  db.prepare("INSERT INTO webhook (channel_id, webhook_id, webhook_token) VALUES (?, ?, 'test')").run(news, news)
+  discord.snow.webhook.executeWebhook = async (_, __, body) => ({...body, id: "100000000000000011", embeds: []})
+  const [delivered] = await app("./src/m2d/actions/send-event").sendEvent(post)
+  assert.equal(delivered.content, text.body)
+  assert.deepEqual(delivered.allowed_mentions, {parse: [], replied_user: false})
+  assert.equal(policy.mapped(db, post.event_id).message_id, delivered.id)
+
+  discord.application = discord.user
+  const discordPost = {guild_id, channel_id: news, id: "100000000000000012", type: 0,
+    author: discord.user, content: "Local announcement", embeds: []}
+  assert.ok(await policy.relay(context, news, false))
+  assert.ok(policy.packet(db, {t: "MESSAGE_CREATE", d: discordPost}))
+  deps["actions/create-room"] = rooms
+  deps["converters/message-to-event"] = {messageToEvent}
+  deps["matrix/api"] = {...api, async sendEvent(target, type, content) {
+    assert.equal(target, newsRoom)
+    assert.equal(type, "m.room.message")
+    assert.equal(content.body, discordPost.content)
+    return "$fromDiscord"
+  }}
+  await app("./src/d2m/actions/send-message").sendMessage(discordPost, announcement, guild)
+  deps["matrix/api"] = api
+  assert.equal(policy.mapped(db, discordPost.id).event_id, "$fromDiscord")
+  const editNews = event_id => ({...post, content: {...edit, "m.relates_to": {rel_type: "m.replace", event_id}}})
+  assert.ok(await policy.matrix(editNews(post.event_id), bot, context))
+  assert.equal(await policy.matrix(editNews("$old"), bot, context), false)
+  assert.ok(packet("MESSAGE_UPDATE", {channel_id: news, id: discordPost.id, content: "Edit"}))
+  assert.equal(packet("MESSAGE_UPDATE", {channel_id: news, id: news, content: "Old edit"}), false)
+  announcement.permission_overwrites.push({id: guild_id, type: 0, deny: "2048", allow: "0"})
+  assert.equal(policy.mode(discord, news), "read_only")
+  assert.equal(await policy.matrix(post, bot, context), false)
+  assert.ok(await policy.relay(context, news, false))
+  await assert.rejects(webhook.sendMessageWithWebhook(news, data))
+  announcement.permission_overwrites = []
+  assert.equal(await policy.matrix(post, bot, context), false)
+  await assert.rejects(webhook.sendMessageWithWebhook(news, data))
+  assert.deepEqual(state[newsRoom], before)
+
   state[space]["m.room.history_visibility"].history_visibility = "world_readable"
   assert.equal(await incoming(), false)
   await policy.protect(api, space, null, null, true)

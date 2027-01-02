@@ -26,6 +26,16 @@ class PairingPolicy(unittest.TestCase):
         self.assertFalse(self.accepts("public"))
         self.assertFalse(self.accepts("chat", retain_private_test=True))
 
+    def test_one_explicit_announcement(self):
+        self.assertTrue(self.accepts("announcement"))
+        self.assertTrue(self.accepts("announcement", "read_only", "chat"))
+        self.assertFalse(self.accepts("announcements"))
+        self.assertFalse(self.accepts("announcement", "chat", "announcement"))
+        modes = ["private_test", "read_only", "announcement"] + ["chat"] * 11
+        self.assertFalse(self.accepts(*modes))
+        self.assertTrue(self.accepts(*modes, retain_private_test=True))
+        self.assertFalse(self.accepts(*modes, "announcement", retain_private_test=True))
+
     def test_keep_one_locked_pair(self):
         modes = ["private_test", "read_only", "read_only"] + ["chat"] * 11
         self.assertTrue(self.accepts(*modes, retain_private_test=True))

@@ -173,8 +173,9 @@ patch("m2d/event-dispatcher.js", (r, cut) => {
   cut("console.error(e)\n\t\t\treturn await api.leaveRoomWithReason", "\n\t\t}", 'throw Error("Cannot verify room invitation")')
 })
 patch("d2m/actions/register-user.js", r => {
+  // Keep inbound announcements working in rooms with moderator-only posting.
   r("const powerLevel = memberToPowerLevel(user, member, guild, channel)",
-    'const powerLevel = policy.mode(discord, channel.id) === "read_only" ? 50 : 0')
+    'const powerLevel = ["read_only", "announcement"].includes(policy.mode(discord, channel.id)) ? 50 : 0')
 })
 patch("m2d/actions/channel-webhook.js", r => {
   const call = "const result = await withWebhook(channelID, async webhook => {"
