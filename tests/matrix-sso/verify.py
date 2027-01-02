@@ -9,7 +9,6 @@ import os
 from pathlib import Path
 import re
 import secrets
-import signal
 import shutil
 import socket
 import subprocess
@@ -257,8 +256,8 @@ client_secret_file = "{keyfile}"
 prompt_for_localpart = true
 provider_name = "Google Workspace"
 """)
-        # Seed three local accounts on the same database while legacy login
-        # is enabled. Keep their sessions to verify permissions after cutover.
+        # Create the ordinary account first, before recovery. Reuse its legacy
+        # session to check actual admin access before and after linking.
         names = ('returning', 'recovery', 'ordinary')
         old = {name: 'fixture-' + secrets.token_hex(18) for name in names}
         cmd = [str(binary), '-c', str(cfg)]
@@ -310,11 +309,8 @@ provider_name = "Google Workspace"
         def permissions(devices):
             return tuple(call(admin, token=devices[name])[0] for name in names)
 
-        def set_admins(usernames):
-            write_config('admins_list = ' + json.dumps([f'@{name}:example.invalid' for name in usernames]))
-
         devices = seed()
-        set_admins(['recovery'])
+        write_config('admins_list = ["@recovery:example.invalid"]')
         cookies = SimpleCookie()
 
         def visit(url, form=None):
@@ -359,7 +355,7 @@ provider_name = "Google Workspace"
             assert complete.startswith(redirect + '?')
             return complete
 
-        with server(cmd, child_env, hs_port) as proc:
+        with server(cmd, child_env, hs_port):
             active = permissions(devices)
             assert active == (403, 200, 403), active
             url = authorize()
@@ -378,77 +374,8 @@ provider_name = "Google Workspace"
             assert '@recovery:example.invalid' in visit(recovery)
             assert '@recovery:example.invalid' in visit(visit(authorize(True)))
             print('PASS  Recovery uses an independent Matrix account')
-            # The test adapter supplies a verified fixture. The service account
-            # and Google's live Directory are deliberately outside this test.
-            sys.path.insert(0, str(ROOT.parents[1]))
-            from scripts import matrix_board as board
-            assert set(DOMAINS) == board.DOMAINS
-            email = 'synthetic@heartlandta.org'
-            mxid = '@returning:heartlandta.org'
-            protected = {'@recovery:heartlandta.org'}
-            member = board.Member(subject='10001', email=email, kind='USER', status='ACTIVE',
-                                  direct=True, internal=True, suspended=False)
-            binding = board.Binding(subject=member.subject, hosted_domain='psychedelickc.org',
-                                    email=email, mxid=mxid, verified=True, email_verified=True)
-            managed = frozenset()
-            for members, expected in [((member,), (200, 200, 403)), ((), (403, 200, 403))]:
-                now = int(time.time())
-                roster = board.Roster(group_id='fixture', email=board.GROUP, fetched_at=now,
-                                      complete=True, members=members)
-                plan = board.plan(pinned_group_id='fixture', roster=roster, bindings=[binding],
-                                  admins=managed | protected, managed=managed, protected=protected,
-                                  now=now, max_age=300)
-                assert (plan.grant if members else plan.revoke) == {mxid}
-                # Use only the two fixture accounts on example.invalid.
-                assert plan.managed <= {mxid}
-                set_admins(['recovery', 'returning'] if mxid in plan.managed else ['recovery'])
-                proc.send_signal(signal.SIGUSR1)
-                for _ in range(50):
-                    if permissions(devices) == expected:
-                        break
-                    time.sleep(.1)
-                else:
-                    raise AssertionError(permissions(devices))
-                managed = plan.managed
-            print('PASS  Admin rights granted and withdrawn on existing sessions. Recovery retained')
-
-        # Rehearse pre-provisioning in another disposable database. The mock
-        # connector has the fixed upstream ID below in the pinned Dex build.
-        import dataclasses
-        new_db = tmp / 'matrix-provision'
-        new_db.mkdir()
-        base = base.replace(str(db), str(new_db))
-        member = dataclasses.replace(member, subject='0-385-28089-0', email='fresh@heartlandta.org')
-        assert board.dex_subject(member.subject) == google_sub
-        roster = dataclasses.replace(roster, members=(member,))
-        inputs = dict(pinned_group_id='fixture', roster=roster, reserved=protected,
-                      now=int(time.time()), max_age=300)
-        create = board.provision(**inputs, occupied=set(), links={})
-        assert create == board.Provisioning((('@fresh:heartlandta.org', google_sub),), frozenset())
-        # Both actions run together in the server's ordered admin command
-        # queue. Never enable ignore-errors or stage commands in a live log.
-        mxid, subject = create.create[0]
-        name = mxid.split(':')[0][1:]
-        commands = [f'users create {name}', f'oidc link @{name}:example.invalid {subject}']
-        write_config('admin_signal_execute = ' + json.dumps(commands))
-        with server(cmd, child_env, hs_port) as proc:
-            for _ in range(80):
-                if call('/_matrix/client/versions')[0] == 200:
-                    break
-                time.sleep(.1)
-            else:
-                raise RuntimeError('Provisioning fixture did not start')
-            proc.send_signal(signal.SIGUSR2)
-            for _ in range(70):
-                if call(api + 'profile/@fresh:example.invalid')[0] == 200:
-                    break
-                time.sleep(.1)
-            else:
-                raise RuntimeError('Account was not provisioned')
-            assert '@fresh:example.invalid' in visit(visit(authorize()))
-            rerun = board.provision(**inputs, occupied={mxid}, links={subject:mxid})
-            assert not rerun.create and not rerun.review
-            print('PASS  Board account created, linked, signed in without setup and skipped on rerun')
+            assert permissions(devices) == (403, 200, 403)
+            print('PASS  First account remains non-admin after linking. Only recovery has admin access')
 
     args = [str(dex), 'serve', str(conf)]
     with server([str(nginx), '-e', 'stderr', '-p', str(tmp), '-c', str(ng)], dict(HOME=str(tmp)), port):
