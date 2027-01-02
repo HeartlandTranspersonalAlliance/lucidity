@@ -167,8 +167,12 @@ the app.
 The operator tooling includes [the root import](matrix-sso.tf) when the
 runtime contract references `lucidity/production/matrix-sso`. At `edge`,
 OpenTofu looks up its generated ARN by name using metadata only. The
-existing secret must match the declared storage key, tags and other metadata.
-Stop on any mismatch. No version or payload belongs in the plan.
+existing secret must match the declared storage key and metadata. For the
+staged secret only, the import may show one exact update alongside the import.
+It adds the missing `ManagedBy=OpenTofu` tag to the production and project
+tags and records the provider defaults for deletion recovery (30 days) and
+forced replica overwrite (false). Reject any other difference or unknown
+value. No version or payload belongs in the plan.
 
 For this one-time adoption, a short-lived operator can scope the plan to the
 host policy and its dependencies. Use the same reviewed checkout, state
@@ -184,7 +188,8 @@ cat .lucidity/plan/summary.json
 ```
 
 Expect an import of `module.deployment.aws_secretsmanager_secret.runtime["matrix-sso"]`
-and only the addition of its ARN to the host's existing TLS-only read grant.
+with only the metadata defaults above if needed, and only the addition of
+its ARN to the host's existing TLS-only read grant.
 The plan guard rejects unrelated writes during adoption. After review,
 use `nix run .#lucidity -- infra apply production edge` with the exact saved
 plan. CI has no permission to change the host policy. Verify a full, untargeted
