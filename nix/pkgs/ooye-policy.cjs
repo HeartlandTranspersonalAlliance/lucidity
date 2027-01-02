@@ -236,7 +236,13 @@ async function matrix(event, bot, context) {
     const original = await context.api.getEvent(event.room_id, target).catch(() => null)
     if (original?.room_id !== event.room_id || original.event_id !== target) return false
   }
-  if (profile && ["m.room.message", "m.sticker"].includes(event.type)) profiles.set(event, profile)
+  if (profile && ["m.room.message", "m.sticker"].includes(event.type)) {
+    // Never fetch a message-supplied avatar or reveal the room picture
+    // behind a different or cleared avatar, including extra chunks of edits.
+    if ([event.content, event.content?.["m.new_content"]].some(c =>
+      c?.["com.beeper.per_message_profile"]?.avatar_url != null)) profile.avatar_url = null
+    profiles.set(event, profile)
+  }
   return true
 }
 

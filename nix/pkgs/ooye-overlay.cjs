@@ -268,11 +268,9 @@ patch("m2d/converters/event-to-message.js", (r, cut) => {
   r('select("member_cache", "displayname", {mxid: sender})', 'select("member_cache", "displayname", {mxid: sender, room_id: event.room_id})')
 })
 patch("m2d/actions/send-event.js", r => {
-  // Only new webhook messages get overrides. A message may opt out of its
-  // member picture but can never publish a different MXC as an avatar.
+  // Only new webhook messages get overrides. Reuse one URL for all chunks.
   r("for (const message of messagesToSend) {", [
-    "if (messagesToSend.length && policy.pair(channelID, event.room_id) && policy.writable(discord, channelID) &&",
-    '    event.content["com.beeper.per_message_profile"]?.avatar_url !== "") {',
+    "if (messagesToSend.length && policy.pair(channelID, event.room_id) && policy.writable(discord, channelID)) {",
     "  const url = await passthrough.avatars.url(event.room_id, event.sender, policy.member(event).avatar_url)",
     "  if (url) for (const message of messagesToSend) message.avatar_url = url",
     "}",

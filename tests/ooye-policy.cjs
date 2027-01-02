@@ -403,8 +403,7 @@ async function visit(path, body) {
   const picture = "https://apps.example.org/avatars/" + "a".repeat(64)
   const requests = []
   pass.avatars = {url: async (...args) => { requests.push(args); return args[2] ? picture : undefined }}
-  const post = {...msg, room_id: newsRoom, event_id: "$news", content: {...text,
-    "com.beeper.per_message_profile": {avatar_url: "mxc://example.org/untrusted"}}}
+  const post = {...msg, room_id: newsRoom, event_id: "$news", content: text}
   assert.ok(await policy.matrix(post, bot, context))
   deps["channel-webhook"] = webhook
   deps["converters/event-to-message"] = {eventToMessage}
@@ -416,6 +415,14 @@ async function visit(path, body) {
   assert.equal(delivered.avatar_url, picture)
   assert.deepEqual(requests, [[newsRoom, owner, current.avatar_url]])
   assert.deepEqual(policy.member({...post}), {})
+  for (const avatar_url of ["", "mxc://example.org/untrusted"]) {
+    const alternate = {...text, "com.beeper.per_message_profile": {avatar_url}}
+    for (const content of [alternate, {...edit, "m.relates_to": {rel_type: "m.replace", event_id: "$news"}, "m.new_content": alternate}]) {
+      const event = {...post, content}
+      assert.ok(await policy.matrix(event, bot, context))
+      assert.equal(policy.member(event).avatar_url, null)
+    }
+  }
   current.avatar_url = "mxc://example.org/changed"
   assert.ok(await policy.matrix(post, bot, context))
   assert.equal(policy.member(post).avatar_url, current.avatar_url)
