@@ -28,7 +28,7 @@ CLIENT = 'lucidity-matrix'
 ORIGIN = 'https://matrix.heartlandta.org'
 RETURN_PATH = '/_continuwuity/oidc/complete'
 DOMAINS = ['psychedelickc.org', 'heartlandta.org', 'safejourneysanctum.org']
-EMERGENCY = 'emergency-admin@heartlandta.org'
+EMERGENCY = 'it-admin@heartlandta.org'
 
 
 def config():
@@ -45,7 +45,7 @@ def config():
     p = c['staticPasswords'][0]
     assert p['email'] == EMERGENCY and p['hashFromEnv'] == 'MATRIX_RECOVERY_BCRYPT'
     assert not p['emailVerified'] and 'groups' not in p and 'hash' not in p
-    assert p['username'] == 'emergency-admin' and p['userID'] == '1475999a-5ce3-44c8-af13-6953bf8d0ec6'
+    assert p['username'] == 'it-admin' and p['userID'] == '1475999a-5ce3-44c8-af13-6953bf8d0ec6'
     assert c['storage'] == dict(type='sqlite3', config=dict(file='/srv/lucidity/matrix-sso/identity.db'))
     assert c['oauth2']['grantTypes'] == ['authorization_code']
     assert not {'telemetry', 'grpc'} & c.keys()
@@ -201,7 +201,7 @@ http {{
             assert urljoin(form, action) == form
             if negatives:
                 assert 'Back to sign in' in markup
-                for name, candidate in [('emergency-admin', password), ('uninvited@example.invalid', password),
+                for name, candidate in [('it-admin', password), ('uninvited@example.invalid', password),
                                         (EMERGENCY, 'invalid')]:
                     rejected = request(form, 401, private=True, form=dict(login=name, password=candidate))
                     assert 'role="alert"' in rejected and password not in rejected

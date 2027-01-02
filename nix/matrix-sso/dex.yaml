@@ -45,8 +45,8 @@ connectors:
 # Only individually provisioned recovery accounts. These grant no Matrix role.
 enablePasswordDB: true
 staticPasswords:
-  - email: emergency-admin@heartlandta.org
-    username: emergency-admin
+  - email: it-admin@heartlandta.org
+    username: it-admin
     emailVerified: false
     userID: "1475999a-5ce3-44c8-af13-6953bf8d0ec6"
     hashFromEnv: MATRIX_RECOVERY_BCRYPT
