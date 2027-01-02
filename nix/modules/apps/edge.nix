@@ -4,9 +4,9 @@
   pkgs,
   ...
 }: let
-  inherit (config.lucidity) deployment environment;
+  inherit (config.lucidity) apps deployment environment;
   production = environment == "production";
-  web = lib.filterAttrs (_: a: a.enable && a.hostname != null) config.lucidity.apps;
+  web = lib.filterAttrs (_: a: a.enable && a.hostname != null) apps;
   hosts = map (a: a.hostname) (lib.attrValues web);
   primary = deployment.dns.apps;
   tls =
@@ -59,6 +59,32 @@
         if a.kind == "static"
         then {
           root = toString a.root;
+          locations = lib.optionalAttrs (name == "static" && apps.ooye.enable) {
+            "^~ /avatars/".extraConfig = ''
+              # Only canonical opaque avatar URLs may reach the dedicated listener.
+              access_log off;
+              error_log /dev/null;
+              if ($request_method !~ ^(GET|HEAD)$) { return 404; }
+              if ($request_uri !~ "^/avatars/[0-9a-f]{64}$") { return 404; }
+              proxy_pass_request_headers off;
+              proxy_pass_request_body off;
+              proxy_set_header Content-Length "";
+              proxy_cache off;
+              proxy_buffering off;
+              proxy_ignore_headers X-Accel-Redirect;
+              proxy_hide_header Set-Cookie;
+              proxy_hide_header Cache-Control;
+              proxy_hide_header Expires;
+              proxy_hide_header Content-Security-Policy;
+              proxy_hide_header X-Content-Type-Options;
+              add_header Strict-Transport-Security "max-age=31536000" always;
+              add_header Cache-Control "private, no-store" always;
+              add_header X-Content-Type-Options nosniff always;
+              add_header Content-Security-Policy "sandbox; default-src 'none'" always;
+              add_header Referrer-Policy no-referrer always;
+              proxy_pass http://127.0.0.1:6694;
+            '';
+          };
         }
         else {
           locations =
@@ -74,6 +100,17 @@
         }
       ));
 in {
+  assertions = [
+    {
+      assertion = !apps.ooye.enable || (apps.static.enable && apps.static.hostname == primary && !apps.static.meshOnly);
+      message = "OOYE avatars require the public static apps host.";
+    }
+    {
+      assertion = !apps.ooye.enable || lib.all (a: !a.enable || a.port != 6694) (lib.attrValues apps);
+      message = "OOYE reserves loopback port 6694 for avatars.";
+    }
+  ];
+
   services.nginx = {
     enable = true;
     recommendedTlsSettings = true;

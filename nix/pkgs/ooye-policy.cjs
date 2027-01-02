@@ -98,7 +98,7 @@ function readState(api, room) {
 
 // Re-read both sides before each relay. Only an explicit link operation may
 // tighten state. Drift later pauses delivery until the operator corrects it.
-async function protect(api, room, space, direction, apply = false) {
+async function protect(api, room, space, direction, apply = false, inspect) {
   const events = await readState(api, room)
   const state = Object.fromEntries(events.filter(e => e.state_key === "").map(e => [e.type, e.content]))
   const create = state["m.room.create"]
@@ -140,10 +140,11 @@ async function protect(api, room, space, direction, apply = false) {
     if (!apply) return false
     await api.sendState(room, type, "", content)
   }
+  inspect?.(events)
   return true
 }
 
-async function relay({db, discord, api}, id, outbound) {
+async function relay({db, discord, api}, id, outbound, inspect) {
   const where = outbound ? "c.room_id = ?" : "c.channel_id = ?"
   const row = db.prepare("SELECT c.channel_id, c.room_id, s.space_id FROM channel_room c " +
     "JOIN guild_space s USING(guild_id) JOIN guild_active a USING(guild_id) " +
@@ -152,7 +153,7 @@ async function relay({db, discord, api}, id, outbound) {
   if (!row || !pair(row.channel_id, row.room_id, row.space_id)) return false
   const direction = mode(discord, row.channel_id)
   if (!direction || (outbound && !writable(discord, row.channel_id))) return false
-  return await protect(api, row.space_id) && await protect(api, row.room_id, row.space_id, direction)
+  return await protect(api, row.space_id) && await protect(api, row.room_id, row.space_id, direction, false, inspect)
 }
 
 // Only a message actually bridged through the current pair is a valid target.
@@ -184,7 +185,16 @@ function packet(db, {t, d}) {
   return t.startsWith("MESSAGE_REACTION_") && local(d.message_id)
 }
 
+// Ordinary membership updates are deliberately suppressed. Carry only the
+// joined sender's current room profile from this relay's own state check.
+// Neither an event payload nor an old SQLite row can supply a picture.
+const profiles = new WeakMap()
+function member(event) {
+  return profiles.get(event) || {}
+}
+
 async function matrix(event, bot, context) {
+  profiles.delete(event)
   if (event.type === "m.room.member") {
     return event.state_key === bot && (["leave", "ban"].includes(event.content.membership) ||
       (event.content.membership === "invite" && owner(event.sender) && target(event.room_id)))
@@ -193,7 +203,17 @@ async function matrix(event, bot, context) {
   if (event.content?.["m.relates_to"]?.key === "🔁" || event.content?.["m.relates_to"]?.rel_type === "m.thread") return false
   const edit = event.content?.["m.relates_to"]
   if (edit?.rel_type === "m.replace" && (!edit.event_id || !event.content["m.new_content"])) return false
-  if (!await relay(context, event.room_id, true)) return false
+  let profile
+  if (!await relay(context, event.room_id, true, events => {
+    const entry = events.find(e => e.type === "m.room.member" && e.state_key === event.sender)
+    if (entry?.content.membership === "join") {
+      const {displayname, avatar_url} = entry.content
+      profile = {
+        displayname: typeof displayname === "string" ? displayname : null,
+        avatar_url: typeof avatar_url === "string" ? avatar_url : null
+      }
+    }
+  })) return false
   // A Matrix reply can carry old text in both body and formatted_body.
   // Drop unmatched relations before fetching any content or forwarding files.
   const relations = [event.content?.["m.relates_to"], event.content?.["m.new_content"]?.["m.relates_to"]]
@@ -216,7 +236,8 @@ async function matrix(event, bot, context) {
     const original = await context.api.getEvent(event.room_id, target).catch(() => null)
     if (original?.room_id !== event.room_id || original.event_id !== target) return false
   }
+  if (profile && ["m.room.message", "m.sticker"].includes(event.type)) profiles.set(event, profile)
   return true
 }
 
-module.exports = {guild, installQuery, space, pair, target, owner, loginRoom, mode, writable, protect, relay, mapped, packet, matrix}
+module.exports = {guild, installQuery, space, pair, target, owner, loginRoom, mode, writable, protect, relay, mapped, packet, matrix, member}

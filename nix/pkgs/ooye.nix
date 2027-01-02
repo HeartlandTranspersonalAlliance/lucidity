@@ -19,12 +19,14 @@ buildNpmPackage {
   # migration. Check the sender before either event dispatcher can run.
   postPatch = ''
     cp ${./ooye-policy.cjs} src/lucidity.cjs
+    cp ${./ooye-avatars.cjs} src/lucidity-avatars.cjs
     ${nodejs_22}/bin/node ${./ooye-overlay.cjs}
 
     substituteInPlace start.js \
       --replace-fail 'sync.require("./src/m2d/event-dispatcher")' "" \
       --replace-fail 'await migrate.migrate(db)' 'await migrate.migrate(db)
       await require("./lucidity-sender.cjs")(db, reg, discord, require("./addbot").id)
+      passthrough.avatars = require("./src/lucidity-avatars.cjs").start(sync.require("./src/matrix/api"))
       sync.require("./src/m2d/event-dispatcher")'
 
     # Only the identity steps of upstream scripts/setup.js. Do not change
@@ -123,6 +125,7 @@ buildNpmPackage {
     (cd "$TMPDIR" && NODE_OPTIONS="--require=$TMPDIR/ooye-check.cjs" "$out/bin/ooye")
     OOYE_ROOT="$out/lib/ooye" node ${../../tests/ooye-sender.cjs}
     OOYE_ROOT="$out/lib/ooye" node ${../../tests/ooye-policy.cjs}
+    NODE_PATH="$out/lib/ooye/node_modules" node ${../../tests/ooye-avatars.cjs} "$out/lib/ooye/src/lucidity-avatars.cjs"
     runHook postInstallCheck
   '';
 
