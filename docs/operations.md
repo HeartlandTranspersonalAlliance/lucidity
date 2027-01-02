@@ -113,7 +113,7 @@ Use mesh SSH port forwarding for loopback Prometheus on 9090 and Alertmanager on
 
 Create an ntfy reader using the interactive `ntfy user add` command with the service database as `ntfy-sh`. Grant it `ntfy access USER lucidity-alerts ro` and subscribe over HTTPS. Keep anonymous access denied. Test that an unauthenticated publish fails, a controlled firing and recovery reach the reader, and the daily heartbeat arrives. For CI, use a separate user with write-only access to `lucidity-ci`, a distinct `NTFY_CI_TOKEN` GitHub secret and a read-only subscription. An external monitor or a person must detect missed heartbeats when this host is down.
 
-`extended_monitoring` enables Grafana, Loki and Alloy. First provision stable `grafana_secret_key` and `grafana_admin_password` fields in the monitoring secret. `openbao` enables a local Unix-socket service and requires its own initialization, unsealing, access policy and recovery drill. Keep these options disabled until resource use and persistence have been qualified. AWS Secrets Manager remains the runtime source for this deployment.
+`extended_monitoring` enables Grafana, Loki and Alloy. First provision stable `grafana_secret_key` and `grafana_admin_password` fields in the monitoring secret. `openbao` enables [an isolated local Raft service](../operator/README.md) and requires its own initialization, unsealing, access policy and recovery drill. Keep these options disabled until resource use and persistence have been qualified. AWS Secrets Manager remains the runtime source for this deployment.
 
 ### Backup staging capacity
 

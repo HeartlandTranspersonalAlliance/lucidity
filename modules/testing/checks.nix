@@ -60,6 +60,14 @@ in {
           amtool config routes test --config.file="$config" --verify.receivers=ntfy alertname=LowDisk
           touch "$out"
         '';
+      inherit
+        (import ../../tests/bao.nix {
+          inherit pkgs lib host test;
+          inherit (self'.packages) infra;
+        })
+        openbao
+        openbao-vm
+        ;
       matrix-login = import ../../tests/matrix-sso/check.nix {inherit lib pkgs host test;};
       platform-vm = import ../../tests/platform-vm.nix {inherit pkgs localModule;};
       platform = assert production.services.amazon-ssm-agent.enable;
