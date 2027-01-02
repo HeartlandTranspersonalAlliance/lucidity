@@ -6,6 +6,7 @@
 }: let
   cfg = config.lucidity;
   prod = cfg.environment == "production";
+  drive = prod && (cfg.deployment.drive_backup_enabled or false);
   # OpenPost requires a signed Access identity. The loopback health check
   # verifies actual readiness without treating an Access login page as success.
   probes = lib.filterAttrs (name: a: name != "openpost" && a.enable && a.hostname != null && !a.meshOnly && a.healthPath != null) cfg.apps;
@@ -20,6 +21,9 @@
   };
   files = "/var/lib/lucidity-metrics";
   extended = cfg.deployment.extended_monitoring or false;
+  overdue =
+    "time() - lucidity_backup_timestamp > 108000 or absent(lucidity_backup_timestamp)"
+    + lib.optionalString drive " or time() - lucidity_drive_backup_timestamp > 108000 or absent(lucidity_drive_backup_timestamp)";
   matrixAlerts = prod && (cfg.deployment.matrix_alerts_enabled or false);
   matrixHook = {
     url = "http://127.0.0.1:9386/hook";
@@ -175,7 +179,7 @@ in {
                 (rule "ApplicationUnhealthy" "lucidity_healthy == 0 or absent(lucidity_healthy)" "5m" "Local application checks failed")
               ]
               ++ lib.optionals prod [
-                (rule "BackupOverdue" "time() - lucidity_backup_timestamp > 108000 or absent(lucidity_backup_timestamp)" "5m" "Backup overdue")
+                (rule "BackupOverdue" overdue "5m" "Backup overdue")
                 (rule "BackupStagingLowDisk" "lucidity_backup_projected_free_bytes / lucidity_backup_size_bytes < 0.20" "0m" "Backup staging would leave less than 20% free. Review Matrix media growth and R2.")
                 (rule "BackupProjectionUnavailable" "time() - lucidity_backup_projection_timestamp_seconds > 10800 or absent(lucidity_backup_projection_timestamp_seconds)" "20m" "Backup staging capacity estimate missing or stale")
                 (rule "DeploymentDrift" "lucidity_deployed == 0 or absent(lucidity_deployed)" "10m" "Deployment drift or quarantine")
@@ -291,6 +295,10 @@ in {
       echo "lucidity_healthy $health" > ${files}/.next
       stamp=$(stat -c %Y /var/lib/lucidity/last-backup 2>/dev/null || echo 0)
       echo "lucidity_backup_timestamp $stamp" >> ${files}/.next
+      ${lib.optionalString drive ''
+        stamp=$(stat -c %Y /var/lib/lucidity/last-drive-backup 2>/dev/null || echo 0)
+        echo "lucidity_drive_backup_timestamp $stamp" >> ${files}/.next
+      ''}
       ok=0
       if jq -e --arg active "$(readlink -f /run/current-system)" \
         '.history[0].toplevel == $active and .quarantined == null and .pending == null' \

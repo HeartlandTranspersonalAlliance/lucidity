@@ -73,6 +73,19 @@ if jq -e .postgres "$contract" >/dev/null; then
 fi
 cp /etc/lucidity/images.json "$stage/"
 resume_services || die "service restart failed"
-restic backup --host lucidity --tag application "$stage"
+snapshot=
+if jq -e '.drive_backup_enabled == true' "$contract" >/dev/null; then
+  snapshot=$(restic backup --host lucidity --tag application --json "$stage" |
+    jq -er 'select(.message_type == "summary") | .snapshot_id')
+  [[ $snapshot =~ ^[0-9a-f]{64}$ ]] || die "missing application snapshot ID"
+else
+  restic backup --host lucidity --tag application "$stage"
+fi
 restic forget --host lucidity --tag application --keep-daily 7 --keep-weekly 4 --keep-monthly 6 --prune
-touch /var/lib/lucidity/last-backup
+# Never select the latest snapshot blindly. Restic can save partial backups.
+if [[ -n $snapshot ]]; then
+  printf '%s\n' "$snapshot" > /var/lib/lucidity/.last-backup
+  mv /var/lib/lucidity/{.last-backup,last-backup}
+else
+  touch /var/lib/lucidity/last-backup
+fi
