@@ -222,6 +222,21 @@ patch("d2m/converters/message-to-event.js", (r, cut) => {
   cut("if (!node.row) { // fallback for when this channel is not bridged", "else if (useHTML)", 'if (!node.row) return "#other-channel"\n\t\t\t')
 })
 patch("m2d/converters/event-to-message.js", (r, cut) => {
+  // Use the current member from the validated room, keeping only the
+  // room-scoped name cache for replies. No private bridge URLs in webhooks.
+  cut('/** @type {import("../../web/routes/letter-avatar")}', '/** @type {import("../../d2m/actions/retrigger")}')
+  cut("/**\n * @param {string} roomID\n * @param {string} mxid\n * @returns {Promise<{displayname?", "/**\n * Splits a display name")
+  cut("// Try to extract an accurate display name", "const perMessageProfile =", [
+    "const member = policy.member(event)",
+    "if (member.displayname) displayName = member.displayname",
+    'if ("displayname" in member) db.prepare("INSERT INTO member_cache (room_id, mxid, displayname) VALUES (?, ?, ?) " +',
+    '  "ON CONFLICT DO UPDATE SET displayname = excluded.displayname, missing_profile = NULL WHERE displayname IS NOT excluded.displayname")',
+    '  .run(event.room_id, event.sender, member.displayname)', ""
+  ].join("\n\t"))
+  cut('if (perMessageProfile && "avatar_url" in perMessageProfile)', "// If the display name is too long")
+  cut("// Avatar post-processing.", "let content = event.content")
+  r("let avatarURL = undefined", "")
+  r(/\n\t+avatar_url: avatarURL,?/, "", 3)
   // Do not resolve aliases or guess Discord IDs from old Matrix events.
   r("handleRoomOrMessageLinks(input, di)", "handleRoomOrMessageLinks(input, channel)", 2)
   r("handleRoomOrMessageLinks(content, di)", "handleRoomOrMessageLinks(content, channel)")
@@ -251,4 +266,14 @@ patch("m2d/converters/event-to-message.js", (r, cut) => {
     'replyLine = "https://discord.com/channels/" + guild.id + "/" + channel.id + "/" + target.message_id + " "', ""
   ].join("\n\t\t\t"))
   r('select("member_cache", "displayname", {mxid: sender})', 'select("member_cache", "displayname", {mxid: sender, room_id: event.room_id})')
+})
+patch("m2d/actions/send-event.js", r => {
+  // Only new webhook messages get overrides. Reuse one URL for all chunks.
+  r("for (const message of messagesToSend) {", [
+    "if (messagesToSend.length && policy.pair(channelID, event.room_id) && policy.writable(discord, channelID)) {",
+    "  const url = await passthrough.avatars.url(event.room_id, event.sender, policy.member(event).avatar_url)",
+    "  if (url) for (const message of messagesToSend) message.avatar_url = url",
+    "}",
+    "for (const message of messagesToSend) {"
+  ].join("\n\t"))
 })

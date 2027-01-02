@@ -312,7 +312,6 @@ async function visit(path, body) {
     assert.equal(packet("MESSAGE_REACTION_ADD", {message_id: target}), target === mappedID)
   }
   deps["matrix/file"] = {uploadDiscordFileToMxc: async () => "mxc://example.org/file"}
-  deps["web/routes/letter-avatar"] = {getLetterAvatarURL: () => ""}
   deps["d2m/actions/retrigger"] = {waitForEvent: async () => true}
   const {messageToEvent} = app("./src/d2m/converters/message-to-event")
   const {eventToMessage} = app("./src/m2d/converters/event-to-message")
@@ -394,6 +393,16 @@ async function visit(path, body) {
   await invite(newsRoom)
   await visit("/api/link", {guild_id, discord: news, matrix: newsRoom})
   assert.deepEqual(state[newsRoom], before)
+  const current = {membership: "join", displayname: "Current name", avatar_url: "mxc://example.org/current"}
+  const readState = api.getAllState
+  api.getAllState = async target => (await readState(target)).concat([
+    {type: "m.room.member", state_key: "@another:example.org", content: {...current, avatar_url: "mxc://example.org/other"}},
+    {type: "m.room.member", state_key: owner, content: target === newsRoom ? {...current} : {...current, avatar_url: "mxc://example.org/elsewhere"}}
+  ])
+  db.prepare("INSERT OR REPLACE INTO member_cache (room_id, mxid, displayname, avatar_url) VALUES (?, ?, 'Old name', 'mxc://example.org/stale')").run(newsRoom, owner)
+  const picture = "https://apps.example.org/avatars/" + "a".repeat(64)
+  const requests = []
+  pass.avatars = {url: async (...args) => { requests.push(args); return args[2] ? picture : undefined }}
   const post = {...msg, room_id: newsRoom, event_id: "$news", content: text}
   assert.ok(await policy.matrix(post, bot, context))
   deps["channel-webhook"] = webhook
@@ -402,6 +411,28 @@ async function visit(path, body) {
   discord.snow.webhook.executeWebhook = async (_, __, body) => ({...body, id: "100000000000000011", embeds: []})
   const [delivered] = await app("./src/m2d/actions/send-event").sendEvent(post)
   assert.equal(delivered.content, text.body)
+  assert.equal(delivered.username, current.displayname)
+  assert.equal(delivered.avatar_url, picture)
+  assert.deepEqual(requests, [[newsRoom, owner, current.avatar_url]])
+  assert.deepEqual(policy.member({...post}), {})
+  for (const avatar_url of ["", "mxc://example.org/untrusted"]) {
+    const alternate = {...text, "com.beeper.per_message_profile": {avatar_url}}
+    for (const content of [alternate, {...edit, "m.relates_to": {rel_type: "m.replace", event_id: "$news"}, "m.new_content": alternate}]) {
+      const event = {...post, content}
+      assert.ok(await policy.matrix(event, bot, context))
+      assert.equal(policy.member(event).avatar_url, null)
+    }
+  }
+  current.avatar_url = "mxc://example.org/changed"
+  assert.ok(await policy.matrix(post, bot, context))
+  assert.equal(policy.member(post).avatar_url, current.avatar_url)
+  delete current.avatar_url
+  assert.ok(await policy.matrix(post, bot, context))
+  assert.equal(policy.member(post).avatar_url, null)
+  current.membership = "leave"
+  assert.ok(await policy.matrix(post, bot, context))
+  assert.deepEqual(policy.member(post), {})
+  api.getAllState = readState
   assert.deepEqual(delivered.allowed_mentions, {parse: [], replied_user: false})
   assert.equal(policy.mapped(db, post.event_id).message_id, delivered.id)
 

@@ -101,7 +101,7 @@ in {
 
     ooye = {
       kind = "native";
-      # Public media delivery and admin routes require separate edge review.
+      # Only the separate avatar listener is proxied on the public apps host.
       meshOnly = true;
       hostname = dns.bridge;
       port = 6693;
@@ -121,6 +121,7 @@ in {
       secretFiles.registration = secret "ooye" "registration";
       secretFiles.policy = secret "ooye" "policy";
       environment = {
+        LUCIDITY_AVATAR_ORIGIN = "https://${dns.apps}";
         NODE_ENV = "production";
         NODE_OPTIONS = "--require=${sharpGuard}" + lib.optionalString (environment == "test") " --require=${../../../tests/ooye-offline.cjs}";
       };

@@ -27,6 +27,27 @@ trap finish EXIT
 check() {
   /etc/lucidity/health
 }
+check_avatars() {
+  local path missing status
+  local -a request=(curl --noproxy '*' -sS --max-time 8 --cacert /run/lucidity-tls/cert.pem
+    --resolve test-apps.heartlandta.org:443:127.0.0.1 -o /dev/null -w '%{http_code} %header{cache-control}')
+  [[ $(ss -Hltn 'sport = :6694' | awk '{print $4}') == 127.0.0.1:6694 ]] || {
+    echo "Expected a single loopback-only OOYE avatar listener" >&2
+    exit 1
+  }
+  # The offline VM has no avatar records. Both the dedicated proxy and
+  # its negative responses must remain uncacheable after a backup restart.
+  printf -v missing 'https://test-apps.heartlandta.org/avatars/%064d' 0
+  for path in "$missing" "$missing?x=1" "$missing.png" "${missing%0}%30" "${missing%0}" "${missing%0}A"; do
+    status=$("${request[@]}" "$path")
+    [[ $status == '404 private, no-store' ]] || { echo "OOYE avatar GET isolation failed ($status)" >&2; exit 1; }
+  done
+  status=$("${request[@]}" --head "$missing")
+  [[ $status == '404 private, no-store' ]] || { echo "OOYE avatar HEAD failed ($status)" >&2; exit 1; }
+  status=$("${request[@]}" --request POST "$missing")
+  [[ $status == '404 private, no-store' ]] || { echo "OOYE avatar method isolation failed ($status)" >&2; exit 1; }
+  echo "OOYE loopback avatar listener and public path isolation passed"
+}
 check_bridge() {
   local pid path method status
   # Use the actual Matrix network path, but keep the test credential in
@@ -71,6 +92,7 @@ PY
     [[ $status == 404 ]] || { echo "OOYE edge isolation failed ($status)" >&2; exit 1; }
   done
   echo "OOYE ping, empty transaction, authentication and edge isolation passed"
+  check_avatars
 }
 # Allow a full Quadlet start (900s) plus time for the first HTTP probes.
 deadline=$((SECONDS + 960))
